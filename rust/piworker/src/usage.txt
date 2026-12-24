@@ -1,0 +1,217 @@
+pi-worker —— 把一件活交给无人值守的 pi agent，干到验收通过为止：验收没过就带着验收输出让同一个会话接着修，过了才算完；可以按段接力，一段也可以是一组并行单位。
+  不给验收时只是起一次会话（只读评审、调查、追问用）。放到后台、跑完通知是 bgjob 的事——对外就这两个名字，叠着用。
+
+用法（四种）：
+  pi-worker [选项] --check '<验收命令>' <run_dir> <契约.md>...        # ① 单个活：干到验收通过（验收没过带输出重试）
+  pi-worker [选项] --segs <段目录> <run_dir> [契约.md...]             # ② 按段接力 / 并行段：验收过了自动做下一段，在 .gate / .pending 处停下等待
+  pi-worker [--dir <cwd>] [--model p/id] [--thinking lvl] [--tools a,b] [--timeout 秒] [--report <文件>] <run_dir> <提示.md>... [-- "附加指令"]
+                                                                      # ③ 一次会话、不带验收（只读评审：--tools read,grep,find,ls）
+  pi-worker resume [--timeout 秒] [--report <文件>] <run_dir> "追问"                    # ④ 续问 ③ 的同一会话：模型/thinking/tools/dir 从 meta.tsv 读回，不继承主会话
+  ①② 的选项：[--dir <cwd>] [--model p/id] [--thinking lvl] [--tools a,b] [--timeout 秒] [--check-timeout 秒] [--retries N] [--jobs N]
+    --live-check：会话中工作区变更稳定后自动验收，仅供参考（PI_WORKER_LIVE_SEC 默认 20 秒）。
+    默认值：--timeout 3600（①② 里是每次会话的时限；③④ 默认 7200）、--check-timeout 600、--retries 2、--jobs 4。
+    --check 与 --segs 同时给 → exit 2；①② 不接 `-- "附加指令"`（说明写进契约或段说明）→ exit 2；--check 至少要一个契约文件。
+    --check-timeout / --retries / --jobs 只在 ①② 下有意义，单独给 → exit 2。
+  下文把 ①② 叫"带验收模式"，③④ 叫"一次会话"。带验收模式每次要模型干活时，起的就是自己的 ③ / ④（见"会话"一节）。
+
+对外接口（2026-11-30；不拿锁、不调模型、pi 外也能用）：
+  pi-worker dispatch [--attach] [--stall N] [--watch <目录>]… [--no-watch] <名> <①② 的参数…>   # 把带验收模式放进 bgjob 的入口
+    等价于 bgjob --strict --self-verdict --verify-env PI_WORKER_VERIFY_ONLY=1 [--attach] [--stall N] --watch <W>… <名> '<cmd>'：
+    <cmd> = 本脚本路径 + 逐个加引号的参数（参数原样，相对路径不改写；ASCII 安全字符 [A-Za-z0-9_./:=,@%+-] 组成的不加引号，其余单引号包起、
+    内部 ' 写成 '\''——只取决于输入字节，与 locale 无关，同样的输入两次生成逐字节相同，重发与 --attach 的幂等比较靠它）。
+    <W> 默认是参数里 --dir 的值（没有 --dir 用当前目录），取绝对路径；给了 --watch 就只用给的；--no-watch 不带。
+    参数里没有 --check / --segs → exit 2、不调 bgjob。bgjob 查找顺序：环境变量 BGJOB_BIN > 与 pi-worker 真身同目录的 bgjob > PATH。
+    bgjob 的输出与退出码原样透传（exec）。串接（pi-worker … && <生成器> && pi-worker …）与只读评审仍直接写 bgjob。
+  pi-worker verdict [--since <epoch秒>] [--attempt <编号>] <run_dir>     # chain.tsv 的唯一对外读法（格式只有 pi-worker 自己读）
+    <run_dir>/chain.tsv 里有 final-pass 事件且满足给出的全部条件（时间 ≥ since、附注含独立词 attempt=<编号>）→ exit 0；否则（含没有 chain.tsv）→ exit 1；
+    用法错（缺 run_dir、--since 不是整数）/ chain.tsv 读不了 → exit 2。只读：不拿锁、不建文件。读者：bgjob 执行体的提交点交叉核对。
+
+退出码：
+  0   带验收模式：终检时所有段的验收都通过（当且仅当）。一次会话：pi 正常结束且事件流通过 pi-ok
+  2   用法错误 / 没有段 / 有非占位段或单位缺 .check / 空的并行段 / .paths 只带一部分或工作目录不是 git 仓库 / 契约或提示文件不存在 /
+      带验收模式下契约或段目录在 --dir 之内（控制面不进工作目录；PI_WORKER_ALLOW_CONTROL_IN_DIR=1 放行）/
+      --check 与 --segs 同给 / 带验收模式给了 `--`；带验收模式下会话没跑起来（返回 2/126/127，不重试）；
+      一次会话：run_dir 已有会话却不是 bgjob 重跑、找不到 worker 须知、pi 外既没给 --model 本机配置也没有 model；本机配置 pi-worker.json 写错（带验收模式、dispatch 同样）
+  70  一次会话：pi 自己 rc=0 但事件流没通过 pi-ok（provider 报错 / 截断 / 被杀——这些情况 pi 照样 rc=0）。pi 非零则原样返回
+  71  带验收模式：某一段重试用尽验收仍不过（后面的段没做）、并行段里有单位没过或有越界文件，或终检修复用尽、发现段通过证据缺失或不符
+  73  带验收模式：验收定义在运行中被改——段目录里的 .check / .md / .paths / .gate / .pending / .discover 与启动时不一样（多半是 worker 改的）；
+      留下 <run_dir>/tampered（每个被改的文件一行，记启动时与被改成的哈希）。之后启动时被改的文件仍是被改成的那版 → 照旧 73；
+      已还原或人改成了别的内容 → 自动解除（chain.tsv 记 tamper-cleared）照常启动；要接受 worker 的改动就删掉 tampered（细则"钉住"）。
+      因别的原因退出（0 / 71 / 77 / 78 / 2 / 信号）时也会全量核对、把没用到的段里被改的文件记进 tampered，退出码不变、下次启动才拦（细则"退出前全量核对"）
+  77  带验收模式：验收判不了——某次跑验收（开工前的预检、做完后、重试后、终检、并行单位）exit 77。这一段 / 单位立即停下：
+      不调模型、不续问、不计重试（判不了多半是网络 / 凭证 / 依赖服务的问题，让 worker "修"只会空转或去改产物迁就验收）。
+      并行段里只停这个单位，其他单位照常做完；组里同时有没过的单位也以 77 退出（判不了先于没过：先修环境才看得清哪些真没过）。
+      worker 报告验收漏洞也走这条路（2026-11-28）：调起 worker 期间 <run_dir>/holes/<键>.md 里多了新的「验收漏洞：」行（与调起前的快照
+      按行内容比）、且随后验收没过 → 同样记 unknown、立即停、不再重试（细则"验收漏洞"）
+  75  run_dir 被占用：另一个带验收的 pi-worker 持有 <run_dir>/.chain.lock，或另一个会话（新跑 / 续问）持有 <run_dir>/.lock
+  78  停在 gate：某一段要人放行而 <run_dir>/gates/<段名>.ok 不存在，或串行占位段等主会话补契约（之前的段都已通过）
+
+产物：
+  一次会话：<run_dir>/run.jsonl（只留 message_end/tool_execution_start、update、end/session/agent_end/agent_settled 与重试/压缩/扩展错误事件，供 pi-ok 判定与排障；会话结束后就地打码，见细则"打码"）、
+    <run_dir>/err.log、<run_dir>/meta.tsv、<run_dir>/session/（完整会话，可 `pi --export` 复盘）；
+    resume 第 N 次写 <run_dir>/resume-N.jsonl 与 resume-N.err.log（resume-last.jsonl 指向最近一次），续写同一 session 文件
+    （实测 2026-11-04：上下文保留、相对路径落在原 cwd）。
+  带验收模式另有：<run_dir>/PROGRESS.md（给人看的进度，并行段每单位一行；停下时写明停在哪、为什么、怎么继续）、
+    <run_dir>/chain.tsv（每个事件一行：时间、段名、事件、附注；并行单位的段名列是 <段名>/<单位名>；
+      验收漏洞停下时记 unknown，附注含"验收漏洞"与第一条新行；事件名 skip|start|resume|retry|pass|fail|unknown|gate|gate-forged|oob|tamper|tamper-cleared|ctl-write|final-pass|final-fail，pass / final-pass / final-fail 附注以 contract=NNN 开头，有 BGJOB_ATTEMPT 时追加 attempt=<编号>；pass / final-pass 写失败报 unknown（exit 77）；只重验（PI_WORKER_VERIFY_ONLY）时 recheck-pass|recheck-fail|recheck-unknown；并行单位同时写时每行完整不交错）、
+    <run_dir>/checks/<段名>.log（验收输出，每次覆盖；并行单位在 checks/<段名>/<单位名>.log，旁边的 .st/.rc 是单位子进程回报状态用的）、
+    <run_dir>/checks/<段名>.fail-<N>.log（每次验收非 0 退出含超时/77 额外留档，N 从 1 起跨多次运行累加；并行单位在 checks/<段名>/<单位名>.fail-<N>.log）、
+    <run_dir>/contracts/index.tsv 与 <run_dir>/contracts/NNN/（每次带验收启动拿到锁后、跑首个验收前做契约快照：含段定义文件、命令行契约文件及 .check 引用到的工作目录内普通文件，与最新一版不同才新建 NNN/ 记 manifest.tsv 与 files/ 并追加 index.tsv，每行 4 列 <时间>\t<NNN>\t<变化>\t<chain.tsv行数>（不存在为 0；读最新一版兼容旧 3 列行）；PI_WORKER_VERIFY_ONLY=1 时不快照）、
+    <run_dir>/holes/<段名>.md（并行单位 holes/<段名>/<单位名>.md：worker 报告验收漏洞的通道，消息里给出路径；新行 + 验收没过 → 停下交人，exit 77；
+      调起 worker 前的快照在 checks/<键>.hole-base，验收通过或链写下结论时删，见细则"验收漏洞"）、
+    <run_dir>/open-holes（这次结论写下时还没交给主会话的验收漏洞行，每行 <键>\t<原行>，没有就不存在；不论结论是什么）与 <run_dir>/holes-delivered.tsv（已交付记录），见细则"验收漏洞"、
+    <run_dir>/gates/（放行文件；等待时 <段>.review.md 含 .gate 原文、上一段或整组工作目录增改删和放行命令）、<run_dir>/units/（并行单位各自的会话 run_dir）、<run_dir>/oob/（越界检查基线）、
+    <run_dir>/one-segs/（--check 生成的唯一一段）、<run_dir>/tampered（验收定义被改时留下；自动解除后挪成 tampered.resolved-<时间>）。
+  写权限埋点（会话期间新增或改动的 gates/*.ok 改名 .ok.forged-时间，记 gate-forged，不算放行；其余只记录）：每次调起会话前后对 run_dir 的 gates/ oob/ one-segs/ contracts/ 求指纹（文件名 + sha256），
+    会话期间有增删改 → chain.tsv 记 ctl-write，附注是变了的文件（相对 run_dir）。并行单位的观测先记在 checks/<段>/<单位>.ctl，组结束时按改动时刻
+    （mtime）落在哪个单位的 worker 存活区间里归属（细则见 ctl_obs）。结论出处：写 BGJOB_VERDICT_FILE 时同时写 <结论文件>.src（内容 sha256 \t run_dir \t pid \t 原因代码 \t 段或单位键），
+    bgjob 账本据此记 verdict_src、据原因代码写 result.json（代码词表 proto/vocab/result-reason.txt）。
+  关联声明（BGJOB_LINKS_FILE）：在 bgjob 下顶层调用（含 check / segs / session / resume）且未设 PI_WORKER_VERIFY_ONLY 时，
+    往 BGJOB_LINKS_FILE 追加一行 JSON（kind:"pi-worker", t, mode, run_dir, dir, segs, model, thinking, model_src, thinking_src，模型和档位与 meta.tsv 一致；有 BGJOB_ATTEMPT 时附 attempt，check/segs 在快照发布后附 contract:"NNN"），
+    随即 unset BGJOB_LINKS_FILE——带验收模式内部起的会话/续问、worker 子进程与验收脚本都拿不到，一次顶层调用只写一行。回退时原位更新本行的 model 和 model_src。
+
+放进 bgjob（带验收模式用 pi-worker dispatch，不必套引号、--watch 自动取 --dir）：
+  pi-worker dispatch <名> --dir <单位> --check '<验收>' <run_dir> spec.md
+  pi-worker dispatch <名> --dir <单位> --segs <段目录> <run_dir> spec.md
+  手写的旧写法 bgjob --strict --watch <单位> <名> 'pi-worker --dir <单位> --check "<验收>" <run_dir> spec.md' 仍可用：
+    bgjob 派发时认出 pi-worker 带验收模式，替它写下 selfverdict 与 verify-env（PI_WORKER_VERIFY_ONLY=1），效果相同
+  bgjob --strict --check 'test -s <报告>' <名> 'pi-worker --tools read,grep,find,ls --report <报告> --dir <仓库> <run_dir> spec.md'
+                                                                      # 只读评审：一次会话，最后一条回复由 pi-worker 写进 <报告>，验收由 bgjob 跑
+  带验收模式自己就是验收：bgjob 不必再给 --check——pi-worker 把结论写进 bgjob 给的 BGJOB_VERDICT_FILE，bgjob 的 verdict 直接采用：
+    exit 0 → pass；71 → fail <段或单位>：<原因>；73 → fail <段>：验收定义在运行中被改；78 → waiting <段>：等人放行或等主会话补契约，见 gates/<段>.review.md；
+    77 → unknown <段或单位>：验收判不了（<验收输出最后一个非空行>）——修好环境后原样重发同一条命令（并行段里多个时报段名与单位，有没过的单位一并写出）；
+    2 / 75 → fail <原因>；被信号中断不写。再给 bgjob --check 也行（整件事另有一条总验收时）：exit 0 之后以它为准。
+    这个变量不传给会话和验收脚本（模型拿不到，写不了结论）；一次会话（③④）不写它。
+  停在 gate（exit 78）时：人看过后 `touch <run_dir>/gates/<段名>.ok`，再原样发一次同一条 bgjob 命令（不加 --attach：任务已有退出码时
+    --attach 只取回旧结果）；exit 71 修好后同理。崩溃（没有退出码）用 `bgjob --attach <名> '<同一条命令>'`。无论哪种，已通过的段只重跑验收，不再调模型。
+  bgjob recheck <前缀> 重验已 pass 的任务：按任务目录里的 verify-env 给命令设 PI_WORKER_VERIFY_ONLY=1 原样重跑（见细则"只重验"），只跑验收、不调模型。
+  bgjob 提交点核对自报的 pass：对 links 里每个 check/segs 的 run_dir 调 pi-worker verdict --attempt <本次编号>，旧关联才用 --since <任务开始>（见上"对外接口"）。
+  续问改了文件，原任务（带 --watch）在 bgjob stale 里显示过期：续问跑完后对原任务 bgjob recheck <原任务名>（通过即按当前目录重算指纹）。
+    不要给续问另带一份 --check：验收不同不算覆盖，原任务的 stale 清不掉（bgjob _samecheck；dispatch skill §5）。
+
+---- 细则：带验收模式 ----
+  段：<段目录>/ 下的 *.md（串行段，段名 = 去掉 .md 的文件名）与子目录（并行段，段名 = 目录名），一起按磁盘上的名字排序（字节序）。
+    同名 .check（01-分镜.md ↔ 01-分镜.check）是这一段的验收：在 --dir（默认当前目录）下 `bash <文件>`，exit 0 = 这一段完成；
+      超过 --check-timeout 算不过。串行段可用 .md + .pending 占位（同时有 .check 也优先占位）：轮到就停，补 .check、删 .pending 后重发。其他缺 .check 的段 / 单位、空的子目录、或一个段也没有 → 启动时 exit 2。
+    可选同名 .gate（并行段是与目录并列的 <段名>.gate）：这一段开始前要人放行——<run_dir>/gates/<段名>.ok 存在才继续，否则 exit 78。
+      验收已通过的段不问 gate（并行段：所有单位都已通过才不问）。
+  --check '<验收命令>'：等价于只有一段——段说明是"按契约完成全部工作"，验收是给定命令。
+    实现上在 <run_dir>/one-segs/ 下生成 01-all.md 与 01-all.check 后走同一套逻辑（重跑时命令相同则复用，变了就覆盖）。
+  验收即进度：不存"做到第几段"。每次启动都从第 1 段起逐段跑验收，通过的跳过，从第一个没通过的段接着做。
+    所以崩溃后重跑、人放行后重跑、手工重跑都是同一条命令；普通段不凭 chain.tsv 跳过预检；发现段的通过记录是终检和只重验的凭据。
+  每一段：验收没过 → 起会话做（<run_dir>/session/ 下还没有会话文件就新起，提示文件 = 各契约 + 这一段的 .md；
+    已有会话就续问，消息带这一段说明全文与验收脚本）。会话返回后不看它的退出码，直接再跑验收
+    （超时或报错但产物合格，算过）。没过 → 带验收输出尾部（约 40 行）续问重试，最多 --retries 次；仍不过 → exit 71，后面的段不做。
+  并行段（子目录）：目录里每个 *.md 是一个单位，同名 .check 是它的验收；单位之间互不依赖、同时在同一个工作目录里做。
+    先逐个跑单位验收，过了的记 skip；没过的各起一个会话并行做，同时最多 --jobs 个（--jobs 1 即按单位名顺序一个个做）。
+    每个单位有自己的会话：run_dir = <run_dir>/units/<段名>/<单位名>/（其 session/ 下有文件就续问，否则新起；提示文件 = 各契约 + 单位的 .md），
+      与主会话（<run_dir>/session/，并行段之后的串行段仍由它做，没有就新起）互不相干。重试规则同串行段。
+    一个单位重试用尽不影响其他单位继续做；全部单位结束后有任何单位没过 → exit 71（PROGRESS 列出没过的单位），后面的段不做；
+      重跑时只有没过的单位会再调模型。（单位的会话没跑起来 → 该单位不重试，组结束后 exit 2；报 75 同理 exit 75；多种并存取 73 > 2 > 75 > 71。）
+    环境变量：单位的验收与会话都能读到 PI_WORKER_UNIT_DIR=<run_dir>/units/<段名>/<单位名>（缓存、临时文件用，单位之间互不相同）、
+      PI_WORKER_SEG=<段名>/<单位名>、PI_WORKER_RUN_DIR；串行段的验收能读到 PI_WORKER_RUN_DIR、PI_WORKER_SEG。
+    越界检查（可选）：单位带同名 .paths（每行一个相对工作目录的 glob：* ? 不跨 /，** 跨，写目录则其下都算；空行与 # 行忽略）。
+      组里每个单位都带 .paths 时启用（只带一部分 → 启动时 exit 2；工作目录不是 git 仓库 → exit 2）：组开始前记下工作区状态
+      （git 管的 + 未跟踪且未被忽略的文件的内容哈希，run_dir 与段目录除外，__pycache__ / .mypy_cache / .pytest_cache / node_modules / *.pyc 等运行副产物不算；
+      基线存 <run_dir>/oob/<段名>.json），组内所有单位结束后，这期间新增 / 修改 / 删除的文件必须都匹配组内某个单位的 .paths；
+      有不匹配的 → 记事件 oob、exit 71，PROGRESS 列出越界文件。
+      基线留到这一段不再越界且单位全过为止：exit 71 后重跑仍对着同一份基线查（把文件加进某个单位的 .paths 或还原才会过）；
+      要以当前工作区为新基线就删掉基线文件。
+  发现段：同名 .discover（并行时与段目录并列）允许后段删改候选。预检过也记 pass；终检和只重验不重跑它的 .check，核对 pass 与对应版本的定义快照，记“发现段沿用”。
+  终检：所有段做完后把普通段验收（含并行单位）从头再跑一遍（后面的段可能弄坏前面的）。有不过的 → 对第一个不过的段续问修复
+    （单位由它自己的会话修），修完再终检；终检阶段每段 / 每单位累计最多 --retries 次修复，用尽 → exit 71。
+    例外（2026-11-23）：最后一段是串行段、它上一次验收通过、从那次验收开始到终检轮到它时工作目录原生指纹都没变、
+    而且这期间没有调起过任何 worker（终检修复会续问 worker，它可能改工作目录外的文件），就沿用那次结果、不重跑。
+    验收自己改了工作目录、终检里前面段的验收改了工作目录、调起过 worker、最后一段是并行段、PI_WORKER_FINAL_REUSE=0 → 照常重跑。
+    沿用时 final-pass 的附注写明。看不到的：验收脚本或 worker 留下的后台进程改了工作目录外 / 被 .gitignore 忽略的文件，
+    以及验收读的外部服务状态——这些在沿用时不再复查。
+  判不了：验收脚本 exit 77 表示"判不了"（网络不通、凭证过期、依赖服务挂了），其他非 0 仍是没过，超时算没过。
+    任何一次得到 77 → 这一段 / 单位记 unknown、PROGRESS 写"判不了（验收 exit 77）"、停下，不调模型；串行段与终检直接 exit 77，
+    并行单位只结束自己，组结束时汇总（多种并存取 73 > 2 > 75 > 77 > 71）。修好环境后重跑同一条命令即可（验收即进度）。
+  验收漏洞（2026-11-28）：起因——复盘真实运行记录，用尽重试的段大多是验收脚本自己错了，worker 往往已在 NOTES.md 写了
+    「验收漏洞：…」并拒绝迁就验收，链却看不到、照样耗光重试再报 fail。所以每条做 / 重试 / 终检修复消息里都给 worker 一个专用文件
+    `<run_dir>/holes/<键>.md`（键 = 段名，并行单位是 段名/单位名），让它把同样的「验收漏洞：…」行也追加到那里。
+    认行：判据在仓库的 config/hole-re.txt——
+      行首可有空白（含全角空格、NBSP）、"- "/"* "、反引号，接「验收漏洞」与全角或半角冒号，冒号后至少一个字。
+    快照（2026-11-28 形式化复核后改）：每次调起 worker 前，把这个文件里当时的验收漏洞行写进 <run_dir>/checks/<键>.hole-base
+      （并行单位 checks/<段名>/<单位名>.hole-base；先写临时文件再改名；文件非空而末字节不是换行时先补一个换行，防新行粘在旧行后面）。
+      验收没过时按行内容的多重集与快照求差：多出来的行（覆盖写、插在开头、粘连成的新行都算；内容原样不变不算）→ 记 unknown、停下交人
+      （串行段与终检修复 exit 77；并行单位只结束自己，组按判不了汇总），结论 `unknown <键>：worker 报告验收漏洞（<第一条新增行>）`。
+    快照的生命周期：验收通过 → 删掉（已处理，之后写过的行都算旧行）；链写下结论（任何退出码：77 停下、71、73、链内 75、2……，
+      第二版起不只 77）→ 结论写下、漏洞行随它交付之后删掉全部快照（人看过了：原样重发时这些行不再拦，照常续问）。
+      并行单位子 shell 里的停下不删，组汇总前链被杀时快照还在。
+      所以链在"worker 写了新行、链还没写下结论"时被杀（kill -9、bgjob stop、并行段里兄弟单位还在跑），原样重跑时开工前的预检没过
+      （且不是 77）而快照对当前文件有新行 → 直接按漏洞停下，不调模型。
+    验收 exit 77 与新漏洞行同时出现：仍按判不了（77）报，PROGRESS 另附一句 worker 报告的那条漏洞行；并行组里判不了和漏洞停下的单位分开计数。
+    交给主会话（open-holes，2026-11-29；同日第二版）：起因——多数验收漏洞所在的任务结论是 pass，"收回时逐条看 NOTES"执行率低，
+      不少从没进过主会话。「已交付」= 出现在主会话收到的通知里。所以拿到链锁之后的每一种写结论的结束
+      （pass、71、77 判不了 / 漏洞停下、78 等放行、73 验收定义被改、链内 75 会话锁被占、2 worker 没跑起来、拿锁后的用法错误……，统一在 say_verdict 里做），
+      都把 <run_dir>/holes/**.md 里所有符合判据、还没交付的漏洞行写进 <run_dir>/open-holes（每行 <键>\t<原行>，键 = holes 文件相对路径去掉 .md；
+      同一键里内容相同的行只交一次；没有要交的行就不建这个文件），结论字符串不变（bgjob / recheck 照旧判）；
+      job-notify 不论结论是什么都附上它（pass 时把"可自行收尾"改成"先逐条看再收尾"，其他结论保留原指引、后附条数 / 路径 / 首条）。
+      第一版只在 pass 时写、77 停下时单独记已交付，形式化复核找到两处静默丢失：
+      F1 pi-worker 自报 pass 而 bgjob 自己的 --check 没过（结论 fail exit=1，通知不附）；F2 验收 exit 77 与新漏洞行并存（通知不提漏洞）。
+    写入顺序：先写 open-holes（tmp + 改名），再写结论，最后把 open-holes 里的行记入已交付记录 <run_dir>/holes-delivered.tsv
+      （与 open-holes 同格式，只追加，按"键 + 原行"内容认，同一条以后不再交）。在写下 open-holes 与记入之间被杀 → 下次运行再交一次（宁重不漏）。
+      被信号中断（不写结论）的那次运行不写 open-holes，没交付的行留到下次写结论时交。每次非只重验的运行拿到锁后先删旧的 open-holes。
+      不碰的：只重验（不写、不删 open-holes，不改已交付记录）；没拿到链锁就退出的（.chain.lock 被占 exit 75、拿锁前的用法错误）；并行单位的子 shell（由组汇总交）。
+    只写 NOTES.md 不触发。漏洞行是谁写的无法核实：同一系统用户下兄弟单位的 worker 也写得进别的单位的 holes 文件，链按文件归属认，不加防护。
+  只重验（PI_WORKER_VERIFY_ONLY=1，bgjob recheck 设）：照常拿锁、钉哈希，然后按终检规则核对所有段 / 单位（含发现段沿用），
+    永不调模型、不新起也不续问会话、不看 gate、不改 PROGRESS.md、不写 BGJOB_VERDICT_FILE；验收输出照写 checks/，事件记 chain.tsv。
+    全过 exit 0，有判不了 exit 77，有没过 exit 71（判不了优先）；run_dir 被占照常 75。一次会话（③④）里设了它 → exit 2（保证不调模型）。
+  验收定义钉在本进程里：启动时记下段目录里每个定义文件的哈希，每次用之前核对；对不上 → exit 73 并留下 <run_dir>/tampered，
+    每个被改的文件一行：<时间>\t<段或单位>\t<文件>\t<启动时哈希（启动时没有为 -）>\t<被改成的哈希（被删为 -）>。
+    标记不比它防的状况活得久（2026-11-25）：启动时若有 tampered，逐行判这个文件现在的哈希——仍等于被改成的哈希 → 状况还在，
+    照旧 exit 73，提示里点名还没处理的文件；等于启动时哈希（已还原）、第三种内容（链停后人改的）或文件已不在 → 这一行解除。
+    全部解除 → tampered 挪到 <run_dir>/tampered.resolved-<时间>、chain.tsv 记 tamper-cleared（附注写各文件"已还原"还是"人改过"），照常启动。
+    只重验按同样规则判拦不拦，但不挪动、不清除 tampered、不记事件（读者不写状态）。旧格式（不足 5 列）的行一律视为未解除 → 73。
+    人要接受 worker 的改动：手动删掉 tampered 再重跑（也是旧格式的兜底）。
+    退出前全量核对（2026-11-25）：“用之前核对”只管用到的段——worker 改了后面段的定义、链又在用到它之前停下（71 / 77 / 78 / 2 / 信号），
+    下次启动就会把改过的版本当新基线钉住。所以不论因什么退出（含正常结束与 HUP/INT/TERM），链进程退出前都把全部段 / 单位的定义文件
+    （同上范围）与启动时的哈希对一遍，被改的（含启动时没有、现在有）按上面的 5 列格式追加进 tampered、chain.tsv 记 tamper（附注以"退出前核对"开头）；
+    退出码与结论不变，同一文件同一版已记过的不重复记。下次启动按上面的规则判：仍是被改成的那版 → 73；已还原 / 人改过 → 解除。只重验不做。
+    两次运行之间人改 .md / .check 是正常用法（修验收后重跑），哈希每次启动重新记。
+  中途退出：收到 HUP/INT/TERM 时杀掉自己的子孙并把 PROGRESS 改成"已中断"；kill -9 / 断电来不及改，PROGRESS 里的 pid 用来判断。
+    链会按父子关系快照回收 worker/pi 及其另行 setsid 的子孙，不只杀进程组；单独运行的一次会话 / resume 也会在退出前回收模型树。
+  单写者：同一个 run_dir 同时只能有一个带验收的 pi-worker（.chain.lock 上的 flock，只由本进程及其单位子 shell 持有、不传给验收与会话；进程退出即释放）。
+  会话：每次要模型干活，调的是本脚本自己的"一次会话"形态（新起 = ③，续问 = ④；--dir/--model/--thinking/--tools 原样传给每一次新起，
+    --timeout 传给每一次）。环境变量 PI_WORKER_SESSION_CMD 给了就改用它（测试注入：整串可执行就当一个路径，否则按空白拆成"命令 参数…"）。
+  测试接缝：PI_WORKER_TEST_PI=<可执行文件> 时一次会话 / 续问调它而不是 PATH 上的 pi（整串当一个路径，
+    不回落到 PATH：路径不存在就照常 127 失败）；不设 = 按 PATH 找 pi（默认行为不变）。语言无关：改写成别的语言后测试照样靠它把模型换成替身。
+  传给 pi 的用户消息：一律在 `--` 之后作为位置参数，避免 `-` / `--` 被当选项。pi 在 `--` 后仍把 `@x` 解释为文件，
+    所以 `@` 开头的消息在参数前加一个前导空格；原文完整保留为子串且参数不以 `@` 开头，不触发文件语法。
+
+---- 细则：一次会话 ----
+  模型：--model（explicit）> 本机配置（config）> 继承派发时主会话的 PI_PROVIDER/PI_MODEL（inherited，例外见下）；
+    档位来源依次是：--thinking（explicit）> 本机配置（config）> 继承主会话的 PI_REASONING_LEVEL（inherited，仅在没写 --model 时）> pi 设置里的 defaultThinkingLevel（global）；
+    本机配置是 ${PI_CODING_AGENT_DIR:-~/.pi/agent}/pi-worker.json：{"model": "provider/id", "thinking": "high"}，两个键都可省，每台机器各自配、不进仓库；没有文件 = 没配。
+      文件在但读不了、不是合法 JSON、键类型不对、model 不是 provider/id 形状 → exit 2 并指出文件，不静默回退（命令行给全了也一样）；dispatch 当场报、不起任务。
+      每次新起会话时读；续问沿用 meta.tsv、只重验不调模型，都不看它。config 来源的模型失败时不自动换模型。
+    取到的档位显式传给 pi，并连同来源写进 meta.tsv 与打印——以前显式 --model 又不写 --thinking 时记成 default、实际按全局 high 跑。
+    设了 PI_WORKER_OPUS_DEFAULT=swap、主会话是 anthropic/claude-opus-5-5 且没写 --model 时不继承：换成 openai-codex/gpt-6.3-astra，档位照旧继承，来源记 astra-default；
+      缺省不设，照常继承。别的主会话不受影响。仅 astra-default 在 pi 非零或 pi-ok 未过且无工具执行时，原样回退 Opus 一次，不占 --retries；同 run_dir 后续用 Opus。
+    pi 外（无 PI_* 环境）必须显式 --model 或在本机配置里配 model。实际用的模型与来源（explicit|config|inherited|astra-default|astra-fallback）写进 meta.tsv 并打印——主会话临时切到便宜模型时派出去的活会跟着换，以此留痕。
+  告诉 worker 它是 worker（2026-11-12）：新跑与 resume 调 pi 时都带环境变量 PI_WORKER=1 和 --append-system-prompt <本脚本所在目录>/pi-worker-note.md
+    （"你是 worker 不是主会话：没有人可以问、不要再往下派活"；脚本经 symlink 调用时按真身所在目录找；文件找不到 → exit 2）。
+    起因：worker 读的是主会话那份全局约定（"执行不在主会话做，派出去""缺输入就停下来问"），有的真 worker 犹豫过要不要再往下派。
+    PI_WORKER_NO_NOTE=1 时两样都不加（并清掉继承来的 PI_WORKER；测试与对照用）。meta.tsv 首行的 note=1|0 记新跑那次加没加。
+  打码（2026-12-22 实测 run.jsonl 里有明文）：pi 的流式更新不经过 cred-guard。每次会话结束（含失败、超时、收到 HUP/INT/TERM）后，对本次的
+    run.jsonl / resume-N.jsonl 与 err.log 调同目录的 redact-file 就地打码（规则是 pi-extensions/cred-guard 那一份；行数与 JSON 结构不变，没命中不写）。
+    打不了（找不到 bun 等）只往 stderr 警告一行并点名文件，结论与退出码不变。kill -9 / 断电来不及做，手动补：bin/redact-file <文件>…。PI_CRED_GUARD=0 时不做。
+  pi-ok 把关：pi rc=0 但事件流没通过 pi-ok 时以 70 退出，所以放进 bgjob 后 verdict 会是 skipped task-exit=70，bgjob 的 --check 只需写业务验收
+    （再串一遍 pi-ok 也无害）。resume 同理。PI_WORKER_NO_GATE=1 关闭把关。
+    起因（2026-11-10 对照实验）：扇出的任务都读了配方，只有一半在 --check 里串了 pi-ok。
+  单写者（2026-11-11 状态机检查）：同一个 run_dir 同时只允许一个会话在写（新跑或续问）。原因：pi 不给会话文件加锁，两个续问并发时
+    会话分叉，之后的续问只看得到一支（真模型实测：并发记下的两个暗号丢了一个，两次都 pi-ok 通过）；resume-N 编号也会撞（假 pi 100 对里 45 对）。
+    拿不到锁 → exit 75（另一个在写，稍后再试）。锁是 run_dir/.lock 上的 flock，只由 pi-worker 这个 bash 进程持有（不传给 pi 及其子孙：
+    worker 留下的后台进程会继承 fd，传下去就可能永远占着锁），进程退出（含崩溃、kill -9）即释放。代价：只杀 pi-worker、不杀 pi 时锁会提前释放——
+    bgjob stop / 外部 kill-session 会杀整棵进程树，不受影响。
+  崩溃后 bgjob --attach 重跑（bgjob 给重跑注入 BGJOB_RERUN=1）：不新建第二个会话，按上一次有没有跑完处理——
+    新跑命令：上一次（resume-last 或 run.jsonl）通过 pi-ok → 不再调模型、exit 0，交给 bgjob 验收；没通过 → 自动续问原会话
+      （"上一轮被中断了……先看当前工作区的实际状态再接着做完"），照常写 resume-N、照常 pi-ok 把关。提示文件与上次不同则 exit 2。
+    续问命令：上一次就是这条续问（msgsha 相同）且通过 pi-ok → exit 0；否则照常再续问一次。
+    不经 bgjob 重跑、却撞上已有会话的 run_dir → exit 2（接着做用 resume，从头做换新 run_dir）。
+    （带验收模式不需要这个：验收即进度，重跑同一条命令就是续做；它起会话时去掉 BGJOB_RERUN。）
+  配方与选型：dispatch 技能（skills/dispatch/SKILL.md）
+  缺合拢段提醒（G13，2026-11-28）：--segs 最后一段是并行段时，启动时往 stderr 打一条提醒、PROGRESS.md 头部也记一行——
+    各单位只验各自产物，没有后续合拢段就没有整体验收（bgjob 对 pi-worker --segs 默认不另写验收）。只提醒、不拦、不改退出码。

@@ -1,0 +1,4 @@
+held
+authorized
+denied
+unknown

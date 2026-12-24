@@ -1,0 +1,9 @@
+#!/bin/sh
+# 用法：_bun-run <脚本.ts> [参数…]：找 bun 并执行。bgjob 执行体会清环境、PATH 很短，所以按固定位置找
+b=${PI_BUN:-}
+[ -n "$b" ] || b=$(command -v bun 2>/dev/null)
+for c in "$HOME/.bun/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do [ -n "$b" ] && break; [ -x "$c" ] && b=$c; done
+[ -n "$b" ] || { echo "找不到 bun（设 PI_BUN 或安装 bun）" >&2; exit 2; }
+# 跑脚本时不读当前目录的 bunfig.toml（其中 preload 会执行那个项目的代码）和 .env：调用者常站在别人的项目里
+case ${1:-} in *.ts) set -- --config=/dev/null --no-env-file "$@" ;; esac
+exec "$b" "$@"

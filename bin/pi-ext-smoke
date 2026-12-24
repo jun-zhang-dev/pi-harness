@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# 离线扩展加载闸：用 RPC get_commands 启动一次 Pi，不调模型。
+# 登录 shell 的 PATH 可能先找到 macOS 自带的 bash 3.2（没有 mapfile）：换成新版重新执行自己
+if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+  for b in /opt/homebrew/bin/bash /usr/local/bin/bash; do [ -x "$b" ] && exec "$b" "$0" "$@"; done
+  echo "pi-ext-smoke: 要 bash 4+，当前 $BASH_VERSION" >&2; exit 2
+fi
+set -uo pipefail
+usage() {
+  cat <<'EOF'
+用法：pi-ext-smoke [--extensions-dir DIR] [--pi PATH] [--timeout SEC] [--install-deps]
+缺省扩展目录为 PI_EXTENSIONS_DIR 或 ~/.pi/agent/extensions；也可传一个 agent 目录（含 extensions/）。
+带 npm 依赖的扩展（package.json 有 dependencies）缺 node_modules 时先报“依赖未装”exit 2（新 worktree 常见，依赖不入库）；
+--install-deps 则先在该扩展目录 npm ci 再测。pi 缺省取 PATH，找不到再试 ~/.local/bin/pi、~/.bun/bin/pi（非登录 ssh 的 PATH 常没有它）。
+EOF
+}
+EXT_DIR=${PI_EXTENSIONS_DIR:-$HOME/.pi/agent/extensions}
+PI_BIN=${PI_BIN:-$(command -v pi 2>/dev/null || true)}
+if [ -z "$PI_BIN" ]; then for c in "$HOME/.local/bin/pi" "$HOME/.bun/bin/pi"; do [ -x "$c" ] && { PI_BIN=$c; break; }; done; fi
+INSTALL_DEPS=0
+LIMIT=${PI_EXT_SMOKE_TIMEOUT:-40}
+POSITIONAL=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --extensions-dir|--dir) EXT_DIR=${2:-}; shift 2 || { usage >&2; exit 2; };;
+    --pi) PI_BIN=${2:-}; shift 2 || { usage >&2; exit 2; };;
+    --timeout) LIMIT=${2:-}; shift 2 || { usage >&2; exit 2; };;
+    --install-deps) INSTALL_DEPS=1; shift;;
+    -h|--help) usage; exit 0;;
+    --*) echo "pi-ext-smoke: 不认识的参数：$1" >&2; usage >&2; exit 2;;
+    *)
+      [ "$POSITIONAL" -eq 0 ] || { echo "pi-ext-smoke: 多个扩展目录参数" >&2; usage >&2; exit 2; }
+      EXT_DIR=$1; POSITIONAL=1; shift;;
+  esac
+done
+[ -x "$PI_BIN" ] || { echo "pi-ext-smoke: 找不到可执行的 pi：${PI_BIN:-<空>}" >&2; exit 2; }
+if [ -d "$EXT_DIR/extensions" ] && [ ! -f "$EXT_DIR/index.ts" ]; then EXT_DIR=$EXT_DIR/extensions; fi
+[ -d "$EXT_DIR" ] || { echo "pi-ext-smoke: 扩展目录不存在：$EXT_DIR" >&2; exit 2; }
+mapfile -t ENTRIES < <(find "$EXT_DIR" -mindepth 1 -maxdepth 1 -print | LC_ALL=C sort)
+[ ${#ENTRIES[@]} -gt 0 ] || { echo "pi-ext-smoke: 扩展目录为空：$EXT_DIR" >&2; exit 2; }
+# 限时执行：macOS 不自带 timeout，没有就用 perl 的 alarm
+limited() {
+  local s=$1; shift
+  if command -v timeout >/dev/null 2>&1; then timeout -k 5 "$s" "$@"; else perl -e 'alarm shift; exec @ARGV or exit 127' "$s" "$@"; fi
+}
+missing=0
+for entry in "${ENTRIES[@]}"; do
+  [ -f "$entry/package.json" ] || continue
+  grep -q '"dependencies"' "$entry/package.json" || continue
+  [ -d "$entry/node_modules" ] && continue
+  if [ "$INSTALL_DEPS" = 1 ]; then
+    ( cd "$entry" && limited 600 npm ci --no-audit --no-fund >/dev/null 2>&1 ) || { echo "pi-ext-smoke: npm ci 失败：$entry" >&2; missing=1; }
+  else
+    echo "pi-ext-smoke: 依赖未装：$entry（在该目录跑 npm ci，或加 --install-deps）" >&2; missing=1
+  fi
+done
+[ "$missing" = 0 ] || exit 2
+RUN_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/pi-ext-smoke.XXXXXX")
+trap 'rm -rf "$RUN_ROOT"' EXIT
+# probe <agent 目录>：里面的扩展都放好了，离线起一次 Pi，全部加载成功才返回 0；输出留在 out / err
+probe() {
+  local d=$1
+  printf '%s\n' '{"packages":[]}' >"$d/settings.json"
+  printf '%s\n' '{"id":"pi-ext-smoke","type":"get_commands"}' |
+    limited "$LIMIT" "$PI_BIN" --agent-dir "$d" --mode rpc --no-session --no-mcp --offline >"$d/out" 2>"$d/err" || return 1
+  grep -q '"command":"get_commands"' "$d/out" && grep -q '"success":true' "$d/out" || return 1
+  ! grep -Eiq 'extension[^\n]*(failed|error|exception|throw)|((failed|error|exception|throw)[^\n]*extension)' "$d/err"
+}
+mkdir -p "$RUN_ROOT/all/extensions"
+for entry in "${ENTRIES[@]}"; do ln -s "$entry" "$RUN_ROOT/all/extensions/$(basename "$entry")"; done
+if probe "$RUN_ROOT/all"; then
+  echo "PASS pi-ext-smoke: ${#ENTRIES[@]} 个入口加载成功（$EXT_DIR）"
+  exit 0
+fi
+echo "FAIL pi-ext-smoke: 扩展集加载失败（$EXT_DIR）" >&2
+bad=0
+for entry in "${ENTRIES[@]}"; do # 一次只放一个入口，错误才能归到具体文件/目录
+  single=$RUN_ROOT/single-$(basename "$entry")
+  mkdir -p "$single/extensions"
+  ln -s "$entry" "$single/extensions/$(basename "$entry")"
+  probe "$single" && continue
+  echo "  FAIL extension=$(basename "$entry") path=$entry" >&2
+  sed -n '1,4p' "$single/err" >&2
+  bad=1
+done
+[ "$bad" = 1 ] || { echo "  逐个加载都正常，放在一起才失败：" >&2; sed -n '1,8p' "$RUN_ROOT/all/err" >&2; }
+exit 1

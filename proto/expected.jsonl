@@ -1,0 +1,27 @@
+{"name": "bg-done", "status": "done", "verdict_word": "-", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-fail", "status": "done", "verdict_word": "fail", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-finishing", "status": "finishing", "verdict_word": "-", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-killed", "status": "killed", "verdict_word": "skipped", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-lost", "status": "lost", "verdict_word": "-", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-lostq", "status": "lost?", "verdict_word": "-", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-rk", "status": "done", "verdict_word": "pass", "verdict_mark": "recheck-fail", "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-rk-unknown", "status": "done", "verdict_word": "pass", "verdict_mark": "recheck-unknown", "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-running", "status": "running", "verdict_word": "-", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-stale", "status": "done", "verdict_word": "pass", "verdict_mark": "stale", "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-starting", "status": "starting", "verdict_word": "-", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-stopped", "status": "stopped", "verdict_word": "skipped", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-super-a", "status": "done", "verdict_word": "pass", "verdict_mark": "superseded", "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-super-b", "status": "done", "verdict_word": "pass", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "bg-unknown", "status": "done", "verdict_word": "unknown", "verdict_mark": null, "events": [], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-cleared", "status": "done", "verdict_word": "pass", "verdict_mark": null, "events": ["final-pass", "pass", "resume", "skip", "start", "tamper", "tamper-cleared"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-final", "status": "done", "verdict_word": "fail", "verdict_mark": null, "events": ["fail", "final-fail", "pass", "resume", "retry", "start"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-gate", "status": "done", "verdict_word": "waiting", "verdict_mark": null, "events": ["ctl-write", "gate", "gate-forged", "pass", "resume", "skip", "start"], "open_holes": 0, "tampered": false, "gate": "04-g"}
+{"name": "pw-hole", "status": "done", "verdict_word": "unknown", "verdict_mark": null, "events": ["start", "unknown"], "open_holes": 1, "tampered": false, "gate": null}
+{"name": "pw-legacy", "status": "done", "verdict_word": "pass", "verdict_mark": null, "events": ["final-pass", "pass", "start"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-oob", "status": "done", "verdict_word": "fail", "verdict_mark": null, "events": ["oob", "pass", "start"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-pass", "status": "done", "verdict_word": "pass", "verdict_mark": null, "events": ["final-pass", "pass", "recheck-pass", "start"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-live", "status": "done", "verdict_word": "pass", "verdict_mark": null, "events": ["final-pass", "live", "pass", "start"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-rk-busy", "status": "done", "verdict_word": "pass", "verdict_mark": "recheck-busy", "events": ["final-pass", "pass", "start"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-rk-fail", "status": "done", "verdict_word": "pass", "verdict_mark": "recheck-fail", "events": ["final-pass", "pass", "recheck-fail", "start"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-rk-unknown", "status": "done", "verdict_word": "pass", "verdict_mark": "recheck-unknown", "events": ["final-pass", "pass", "recheck-unknown", "start"], "open_holes": 0, "tampered": false, "gate": null}
+{"name": "pw-tamper", "status": "done", "verdict_word": "fail", "verdict_mark": null, "events": ["pass", "start", "tamper"], "open_holes": 0, "tampered": true, "gate": null}

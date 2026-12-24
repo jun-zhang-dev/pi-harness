@@ -1,0 +1,6 @@
+running
+completed
+failed
+timed_out
+interrupted
+unknown

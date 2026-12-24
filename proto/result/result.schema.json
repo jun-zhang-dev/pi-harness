@@ -1,0 +1,457 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Result v0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "taskId",
+    "attemptId",
+    "revision",
+    "run",
+    "selfcheck",
+    "acceptance",
+    "release",
+    "reason",
+    "attention",
+    "verdict",
+    "evidence"
+  ],
+  "properties": {
+    "taskId": {
+      "$ref": "#/$defs/text"
+    },
+    "attemptId": {
+      "$ref": "#/$defs/text"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "run": {
+      "enum": [
+        "running",
+        "completed",
+        "failed",
+        "timed_out",
+        "interrupted",
+        "unknown"
+      ]
+    },
+    "selfcheck": {
+      "enum": [
+        "pass",
+        "fail",
+        "skipped",
+        "unknown"
+      ]
+    },
+    "acceptance": {
+      "enum": [
+        "pass",
+        "fail",
+        "unknown",
+        "waiting",
+        "skipped"
+      ]
+    },
+    "release": {
+      "enum": [
+        "held",
+        "authorized",
+        "denied",
+        "unknown"
+      ]
+    },
+    "reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "enum": [
+            "passed",
+            "self-pass",
+            "no-check",
+            "task-exit",
+            "check-failed",
+            "check-unknown",
+            "check-changed",
+            "self-pass-mismatch",
+            "stopped",
+            "killed",
+            "timed-out",
+            "retries-exhausted",
+            "discover-mismatch",
+            "out-of-bounds",
+            "gate",
+            "pending",
+            "hole",
+            "tampered",
+            "evidence-write",
+            "usage",
+            "start-failed",
+            "busy",
+            "reported"
+          ]
+        },
+        "key": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "word",
+        "text"
+      ],
+      "properties": {
+        "word": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "attention": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "guidance",
+          "input",
+          "approval",
+          "failure",
+          "interruption",
+          "stale",
+          "unverifiable",
+          "root_completion"
+        ]
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/text"
+        },
+        "selfcheck": {
+          "$ref": "#/$defs/text"
+        },
+        "acceptance": {
+          "$ref": "#/$defs/text"
+        },
+        "release": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "artifactId": {
+      "$ref": "#/$defs/text"
+    },
+    "checkerId": {
+      "$ref": "#/$defs/text"
+    },
+    "releaseAuthorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "scopeBound", "migration"],
+      "properties": {
+        "kind": {"const": "authenticated-confirmation-event"},
+        "scopeBound": {"const": true},
+        "migration": {"const": "shadow-read-before-cutover"}
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "target",
+        "outcome",
+        "next"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/text"
+        },
+        "target": {
+          "$ref": "#/$defs/text"
+        },
+        "proof": {
+          "$ref": "#/$defs/text"
+        },
+        "outcome": {
+          "enum": [
+            "unknown",
+            "applied",
+            "not_applied"
+          ]
+        },
+        "next": {
+          "enum": [
+            "verify_external",
+            "stop"
+          ]
+        }
+      }
+    },
+    "note": {
+      "$ref": "#/$defs/text"
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "run": {
+            "not": {
+              "const": "unknown"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "required": [
+              "run"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "selfcheck": {
+            "not": {
+              "const": "unknown"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "required": [
+              "selfcheck"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "acceptance": {
+            "not": {
+              "const": "unknown"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "required": [
+              "acceptance"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "release": {
+            "not": {
+              "const": "unknown"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "required": [
+              "release"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "acceptance": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "artifactId",
+          "checkerId"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "release": {
+            "const": "authorized"
+          }
+        }
+      },
+      "then": {
+        "required": ["releaseAuthorization"],
+        "properties": {
+          "acceptance": {
+            "const": "pass"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "release": {
+            "const": "held"
+          },
+          "reason": {
+            "properties": {
+              "code": {
+                "not": {
+                  "const": "pending"
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "attention": {
+            "contains": {
+              "const": "approval"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "release": {
+            "const": "held"
+          },
+          "reason": {
+            "properties": {
+              "code": {
+                "const": "pending"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "attention": {
+            "contains": {
+              "const": "input"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "properties": {
+              "outcome": {
+                "const": "unknown"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "action": {
+            "properties": {
+              "next": {
+                "const": "verify_external"
+              }
+            }
+          },
+          "release": {
+            "const": "unknown"
+          },
+          "attention": {
+            "contains": {
+              "const": "unverifiable"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "applied",
+                  "not_applied"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "action": {
+            "required": ["proof"],
+            "properties": {
+              "next": {
+                "const": "stop"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

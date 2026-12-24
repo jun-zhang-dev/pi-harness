@@ -1,0 +1,12 @@
+[package]
+name = "agentrt"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "pi-worker 与 bgjob 两个 Rust 实现共用的运行时小件（JSON、SHA-1/256、bash 式路径、文件与 flock、时间、信号 self-pipe）"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"

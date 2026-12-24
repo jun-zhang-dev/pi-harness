@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# 改完跑一遍：类型检查、测试、敏感词。GitHub、GitLab 的流水线里也是跑这一条，不依赖它们的任何功能。
+#   bin/check          全跑（第一次要编译，几分钟）
+#   bin/check --fast   只跑类型检查、扩展的测试和敏感词
+# 没有 Rust 或 tmux 时，要用到后台任务的测试会跳过并写明。全过 exit 0，有不过的跑完其余再 exit 1。
+set -u
+cd "$(dirname "$0")/.." || exit 2
+bun() { bin/_bun-run "$@"; }
+bad=""
+step() { echo; echo "== $1"; shift; "$@" || bad="$bad"$'\n'"  $*"; }
+
+step "类型检查" bin/typecheck
+step "扩展的测试" bun test --parallel=4 --timeout=60000 ./pi-extensions
+if [ "${1:-}" = --fast ]; then echo; echo "== 其余测试：--fast，跳过"
+elif gap=$(setup/deps.sh --tsv | awk -F'\t' '$5 == "background" && $2 != "ok" { printf " %s", $1 }'); [ -n "$gap" ]; then
+  echo; echo "== 后台任务的测试：缺$gap，跳过"
+  step "其余测试" bun test --timeout=60000 ./tests/hist.test.ts ./tests/redact-file.test.ts ./tests/scan-private.test.ts ./tests/session-state.test.ts
+else
+  step "其余测试" bun test --parallel=4 --timeout=60000 ./tests
+  export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pi-harness/check-target}
+  for c in agentrt bgjob piworker; do step "Rust：$c" cargo test --quiet --manifest-path "rust/$c/Cargo.toml"; done
+fi
+if command -v python3 >/dev/null 2>&1; then step "Python 写的测试" env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_pi_ok.py tests/test_pmap_verify.py
+else echo; echo "== Python 写的测试：没有 python3，跳过"; fi
+step "敏感词" bin/scan-private .
+echo
+[ -z "$bad" ] || { echo "没过：$bad"; exit 1; }
+echo "bin/check：全过"

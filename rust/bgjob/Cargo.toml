@@ -1,0 +1,20 @@
+[package]
+name = "bgjob"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "bgjob 的 Rust 实现"
+
+[[bin]]
+name = "bgjob-rs"
+path = "src/main.rs"
+
+[dependencies]
+agentrt = { path = "../agentrt" }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+debug = false
+strip = true
+panic = "unwind"

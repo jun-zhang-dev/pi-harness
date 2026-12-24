@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# 打印正在用的那份 pi 的包目录（…/node_modules/@earendil-works），给 typecheck、pi-upgrade-gate、host-baseline 共用。
+# 顺序：PI_HOST_ROOT → PATH 上的 pi 是自管安装（<agent 目录>/bin/pi + install/current-version）时取它的当前版本
+#   → 那个 pi 本身就在某个 node_modules/@earendil-works 里（npm -g、bun -g 都是）就取那里 → bun 全局那份 → 缺省 agent 目录的自管安装（钩子的 PATH 上可能没有 pi）。都没有就打印 bun 全局的位置，由调用者报缺包。
+set -u
+[ -z "${PI_HOST_ROOT:-}" ] || { printf '%s\n' "$PI_HOST_ROOT"; exit 0; }
+managed() { # $1 = agent 目录
+  local v="" d
+  { IFS= read -r v <"$1/install/current-version"; } 2>/dev/null
+  d=$1/install/releases/$v/node_modules/@earendil-works
+  [ -n "$v" ] && [ -d "$d" ] && printf '%s\n' "$d"
+}
+s=$(command -v pi 2>/dev/null || true)
+while [ -L "$s" ]; do l=$(readlink "$s"); case $l in /*) s=$l ;; *) s=$(dirname "$s")/$l ;; esac; done
+if [ -n "$s" ] && a=$(cd "$(dirname "$s")/.." 2>/dev/null && pwd -P) && managed "$a"; then exit 0; fi
+case $s in */node_modules/@earendil-works/pi-coding-agent/*) printf '%s\n' "${s%/pi-coding-agent/*}"; exit 0 ;; esac
+bun=${HOME:-}/.bun/install/global/node_modules/@earendil-works
+[ -d "$bun" ] || ! managed "${HOME:-}/.pi/agent" || exit 0
+printf '%s\n' "$bun"

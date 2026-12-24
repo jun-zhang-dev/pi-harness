@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# pi-worker 入口（薄壳）：只选实现并原样转交，自己不实现任何子命令。用法与退出码见 `pi-worker -h`（由选中的实现回答）。
+#   可选实现：rs（默认，bin/pi-worker-rs → rust/piworker）。
+#   选择顺序：PI_WORKER_IMPL > 派发会话目录（PI_SESSION_FILE 首行的 cwd）下 .pi/pi-worker.json 的 impl > rs。
+#   直接调用、dispatch、resume、只重验都按此选；dispatch 由 Rust 实现把自己的路径固定进派发命令，重验不再随调用者切换。
+#   bash / Python / Go 版已退役：
+#   选 bash / py / go → exit 2，不落到别的实现；不认的值同样 exit 2 并点名。
+#   `verdict …`（bgjob 执行体提交点交叉核对用的只读查询）固定由 Rust 默认实现回答，不因选择值切换或回退到 Go。
+{ # 整个壳包在花括号里：bash 先解析完再执行，运行中文件被原地改写也不会读到错位片段
+set -euo pipefail
+pw_src=$0
+while [ -L "$pw_src" ]; do
+  pw_l=$(readlink "$pw_src")
+  case $pw_l in /*) pw_src=$pw_l;; *) pw_src=$(dirname "$pw_src")/$pw_l;; esac
+done
+pw_dir=$(cd "$(dirname "$pw_src")" && pwd -P)
+pw_impl() {
+  [ -z "${PI_WORKER_IMPL:-}" ] || { printf '%s' "$PI_WORKER_IMPL"; return; }
+  local f=${PI_SESSION_FILE:-} root
+  [ -n "$f" ] && [ -f "$f" ] || return 0
+  root=$(head -1 "$f" | jaq -r '.cwd // empty' 2>/dev/null) || return 0
+  [ -n "$root" ] && [ -f "$root/.pi/pi-worker.json" ] || return 0
+  jaq -r '.impl // empty' "$root/.pi/pi-worker.json" 2>/dev/null || true
+}
+if [ "${1:-}" = verdict ]; then
+  pw_sel=rs
+else
+  pw_sel=$(pw_impl); pw_sel=${pw_sel:-rs}
+fi
+case $pw_sel in
+  rs) ;;
+  go) echo "pi-worker: Go 版已退役；PI_WORKER_IMPL 或 .pi/pi-worker.json 的 impl 只认 rs（默认）→ exit 2" >&2; exit 2;;
+  bash) echo "pi-worker: bash 版已退役（2026-12-19）；PI_WORKER_IMPL 或 .pi/pi-worker.json 的 impl 只认 rs（默认）→ exit 2" >&2; exit 2;;
+  py) echo "pi-worker: Python 版已退役（12-14）；PI_WORKER_IMPL 或 .pi/pi-worker.json 的 impl 只认 rs（默认）→ exit 2" >&2; exit 2;;
+  *) echo "pi-worker: 不认的实现 '$pw_sel'（PI_WORKER_IMPL 或 .pi/pi-worker.json 的 impl 只认 rs（默认））→ exit 2" >&2; exit 2;;
+esac
+pw_sel_bin=$pw_dir/pi-worker-$pw_sel
+[ -x "$pw_sel_bin" ] || { echo "pi-worker: 选了 $pw_sel 版但找不到 $pw_sel_bin → exit 2" >&2; exit 2; }
+# 显式指定实现派发时保留原有诊断；默认路径和直接调用不加输出。
+if [ "${1:-}" = dispatch ] && [ -n "${PI_WORKER_IMPL:-}" ]; then
+  echo "pi-worker: dispatch 走 $pw_sel 版（$pw_sel_bin；PI_WORKER_IMPL 选定）" >&2
+fi
+exec "$pw_sel_bin" "$@"
+}

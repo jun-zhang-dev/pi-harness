@@ -1,0 +1,8 @@
+# 派发方登记表 v2：每行 TAB 分隔，最多 6 列（缺列视为空）；# 开头为注释，空行忽略
+# 格式：kind<TAB>匹配(path:<子串>|comm:<basename>|无前缀=path)<TAB>环境标记(逗号分隔,全存在非空才齐)<TAB>会话ID变量<TAB>会话文件变量<TAB>版本变量
+grok-bot	path:/Applications/Grok Bot.app/	SAND_LOCAL_EXEC_GENERATION,CURSOR_CONVERSATION_ID	CURSOR_CONVERSATION_ID		SAND_CLIENT_APP_VERSION
+codex	path:/.codex/packages/app-server-daemon/	CODEX_THREAD_ID	CODEX_THREAD_ID		CODEX_VERSION
+codex	path:/Applications/ChatGPT.app/Contents/Resources/codex-cli/	CODEX_THREAD_ID	CODEX_THREAD_ID		CODEX_VERSION
+omp	comm:omp	OMPCODE	PI_SESSION_ID	PI_SESSION_FILE
+claude-code	comm:claude	CLAUDE_CODE_SESSION_ID	CLAUDE_CODE_SESSION_ID
+pi	comm:pi	PI_CODING_AGENT,PI_SESSION_ID	PI_SESSION_ID	PI_SESSION_FILE

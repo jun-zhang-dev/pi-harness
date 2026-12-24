@@ -1,0 +1,4 @@
+pass
+fail
+skipped
+unknown

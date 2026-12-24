@@ -1,0 +1,16 @@
+usage: bgjob [--attach] [--strict] [--self-verdict [--verify-env NAME=VALUE]] [--stall N] [--check '<验收命令>' [--pin <文件或目录>]…] [--watch <目录>]… <name> '<cmd>'
+       bgjob [--every 秒] [--max 秒] [--check …] --until '<条件命令>' <name>   # 等外部状态：条件 exit 0 即结束并通知；条件认所有终态，成败交 --check
+       bgjob stop <name>             # 停止任务（发信号前写 stopped：本会话停的不再通知）
+       bgjob stop --on-exit <会话 id>  # pi -p 退出时由 job-notify 调：终止这个会话名下没结束的全部任务（写 killed，不写 stopped；不等它们写 rc），最多 7 秒
+       bgjob ls                      # 列出全部任务：running / finishing（已停、正在写结果）/ done / stopped / killed / lost / lost?；带 --watch 的 pass 若目录已变显示 pass·stale（同一验收已在更新任务里重跑通过则 pass·superseded）；最近一次 recheck 不是 ok 显示 pass·recheck-fail|unknown|busy
+       bgjob status <name>…          # 只打印该任务的状态（与 ls 的 STATUS 列同一判定；供 job-notify 等旁路读者用）；无此任务打印 none、exit 1。给多个名字时每行 <名>\t<状态>，任一不存在 exit 1
+       bgjob status --json [--marks] (--all | <name>…)  # 一次问一批，每个任务一行 {"name","status"}，判定同上；--all 按名字排序列全部（同 ls 的集合，没有任务则输出为空、exit 0），给名字则按给定顺序，不存在的是 "none" 且 exit 1；--marks 另加 "mark"（ls 的 VERDICT 列 pass· 后面的标记，多个用 · 连，没有为 null；要算目录指纹，较慢）。只读；同一个 tmux socket 至多问两轮
+       bgjob stale [名字前缀]        # 列出 verdict=pass 但 --watch 目录已变（且没有被同验收的更新 pass 覆盖）、或最近一次 recheck 不是 ok 的任务；有则 exit 1（发布前的闸门）；给了前缀却 0 个任务匹配也 exit 1（防前缀打错）
+       bgjob recheck [--timeout 秒] [名字前缀]  # 把已结束、verdict=pass 的任务的验收原样重跑（默认限时 600s；pi-worker 任务只验收不调模型）；全部 ok exit 0，否则 exit 1；给了前缀却 0 个可重验（打错 / 无 pass）也 exit 1，无前缀全量 0 个 exit 0
+       bgjob result <name>           # 打印已结束任务的结论 JSON（result.json；字段见 proto/result/）；没有这个任务或还没结束 exit 1。旧任务没有结论记录时从盘上文件推导，不写盘
+       bgjob result --backfill       # 给已结束而没有结论记录的任务补写 result.json；已有的不动，有写不进的 exit 1
+       # --verify-env NAME=VALUE：这条命令带着该变量原样重跑时只做验收（bgjob recheck 用）；须配 --self-verdict；pi-worker dispatch 自动给 PI_WORKER_VERIFY_ONLY=1
+       bgjob gc [--days N] [--dry-run]  # 对账并清理：无 rc 且 tmux 已消失 → 标 lost 并补记账本；结束超过 N 天（默认 14）的目录删除；残留 env 删除；不碰在跑的
+       bgjob help                    # 打印本说明（同 -h / --help）
+       bgjob run <任务目录>/run.sh   # 内部入口：任务自己的 tmux 会话用它执行，不手动调
+       # ls status stale recheck result stop gc run help 是保留名：参数形状不对打一行正确用法、exit 2，不会误开任务；派发也不准用它们当任务名

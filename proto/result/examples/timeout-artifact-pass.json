@@ -1,0 +1,28 @@
+{
+  "taskId": "export:report",
+  "attemptId": "7f3a9c",
+  "revision": 1,
+  "run": "timed_out",
+  "selfcheck": "unknown",
+  "acceptance": "pass",
+  "release": "held",
+  "reason": {
+    "code": "timed-out"
+  },
+  "attention": [
+    "interruption",
+    "approval"
+  ],
+  "verdict": {
+    "word": null,
+    "text": null
+  },
+  "evidence": {
+    "run": "session/1/timeout-124.log",
+    "acceptance": "checks/report.log",
+    "release": "reviews/report/pending.json"
+  },
+  "note": "会话被限时器终止，未采到自测；外部独立校验冻结的报表通过。对外发送仍待人批准。",
+  "artifactId": "report-9",
+  "checkerId": "report-v1"
+}

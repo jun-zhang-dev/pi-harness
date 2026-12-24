@@ -1,0 +1,20 @@
+[package]
+name = "piworker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "pi-worker 的 Rust 实现（与 bin/pi-worker bash 版并存、对账）"
+
+[[bin]]
+name = "pi-worker"
+path = "src/main.rs"
+
+[dependencies]
+agentrt = { path = "../agentrt" }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+debug = false
+strip = true
+panic = "unwind"

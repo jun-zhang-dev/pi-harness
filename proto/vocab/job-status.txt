@@ -1,0 +1,8 @@
+running
+finishing
+starting
+done
+stopped
+killed
+lost
+lost?

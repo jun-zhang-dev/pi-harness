@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# 类型检查闸：依次查 bin、pi-extensions 两个 tsconfig，全部查完再给总结果。
+#   typecheck [--root <仓库根>]     缺省取脚本所在仓库
+# 引擎：bun check（bun 的找法同 bin/_bun-run，PI_BUN 可指定）；bun 起不来或没有 check 时换 tsc
+#   （TYPECHECK_TSC 可指定，否则找 PATH 与 Homebrew 目录）。
+# pi-extensions 的 pi 包、typebox、node 类型取自正在用的那份 pi：PI_HOST_ROOT（…/node_modules/@earendil-works），
+#   没设由 bin/_pi-host-root 找（自管安装或 bun 全局）。位置因机器而异，所以每次生成一份临时 tsconfig 继承仓库里的，只补路径。
+# 退出码：0 全过；1 有类型错误；2 用法错或两个引擎都没有；3 没真查成（被杀、查了 0 个文件、结果看不懂、找不到 pi 的包）。
+# 用 bash 写：bun 起不来时也得能跑。
+set -u
+s=$0
+while [ -L "$s" ]; do l=$(readlink "$s"); case $l in /*) s=$l ;; *) s=$(dirname "$s")/$l ;; esac; done
+here=$(cd "$(dirname "$s")" && pwd -P)
+usage() { echo "用法：typecheck [--root <仓库根>]" >&2; exit 2; }
+root=$here/..
+while [ $# -gt 0 ]; do
+  case $1 in
+    --root) [ $# -ge 2 ] || usage; root=$2; shift 2 ;;
+    --root=*) root=${1#--root=}; shift ;;
+    *) usage ;;
+  esac
+done
+host=$("$here/_pi-host-root")
+host=$(cd "$host" 2>/dev/null && pwd || printf '%s' "$host") # 趁还没换目录，相对路径先转绝对
+[ -n "$root" ] && cd "$root" 2>/dev/null || { echo "typecheck：进不去仓库根 $root" >&2; exit 2; }
+unset FORCE_COLOR; export NO_COLOR=1
+
+use_tsc() { # $1 = 不用 bun 的原因
+  local c why="PATH 与 Homebrew 目录里都没有 tsc"
+  engine=tsc
+  if [ -n "${TYPECHECK_TSC:-}" ]; then set -- "$1" "$TYPECHECK_TSC"
+  else set -- "$1" "$(command -v tsc 2>/dev/null)" /opt/homebrew/bin/tsc /usr/local/bin/tsc; fi
+  for c in "${@:2}"; do
+    [ -n "$c" ] && [ -x "$c" ] || { [ -z "${TYPECHECK_TSC:-}" ] || why="TYPECHECK_TSC=$c 不可执行"; continue; }
+    if ver=$("$c" --version 2>&1) && [ -n "$ver" ]; then
+      tsc=$c; ver="tsc ${ver#Version }"
+      echo "typecheck：换用 $ver（$tsc），原因：$1"
+      return
+    fi
+    why="$c 起不来：$(printf '%s\n' "$ver" | tail -1)"
+  done
+  printf '%s\n' "typecheck：没有可用的类型检查引擎，什么都没查。" "  bun：$1" "  tsc：$why" \
+    "  装一个再来：bun ≥ 1.5（brew install oven-sh/bun/bun，或 bun upgrade；PI_BUN 指定路径），或 tsc（brew install typescript；TYPECHECK_TSC 指定路径）" >&2
+  exit 2
+}
+
+run() { # $1 = tsconfig；设 out（给人看的输出）、rc、n（查了几个文件，看不出则空）
+  if [ "$engine" = bun ]; then
+    out=$("$here/_bun-run" check --no-script --no-pretty --all -p "$1" 2>&1); rc=$?
+    if printf '%s\n' "$out" | grep -qi '^error: script not found "check"'; then use_tsc "$ver 没有 check 命令"; run "$1"; return; fi
+    n=$(printf '%s\n' "$out" | sed -nE 's/^(.* )?No type errors in ([0-9,]+) files?( .*)?$/\2/p' | tail -1 | tr -d ,)
+  else
+    out=$("$tsc" --noEmit --pretty false --diagnostics -p "$1" 2>&1); rc=$?
+    n=$(printf '%s\n' "$out" | sed -nE 's/^Files: +([0-9]+)$/\1/p' | tail -1)
+    out=$(printf '%s\n' "$out" | sed '/^Files: /,$d')
+  fi
+}
+
+json() { local v=${1//\\/\\\\}; printf '"%s"' "${v//\"/\\\"}"; }
+both() { printf '[%s,%s]' "$(json "$nested/$1")" "$(json "$beside/$1")"; }
+pi_config() { # $1 = 仓库里的 tsconfig；设 cfg（临时 tsconfig），缺包时设 why、out
+  # pi 的依赖可能在 pi-coding-agent 自己的 node_modules 里（npm -g），也可能与它并列（bun -g）：先里后外，同 node 的找法
+  local nested=$host/pi-coding-agent/node_modules beside=${host%/*} p miss=""
+  for p in @earendil-works/pi-coding-agent @earendil-works/pi-ai typebox @types/node; do
+    [ -f "$nested/$p/package.json" ] || [ -f "$beside/$p/package.json" ] || miss="$miss $p"
+  done
+  if [ -n "$miss" ]; then
+    why="找不到 pi 的包：${miss# }"
+    out="  按 PI_HOST_ROOT=$host 找的。装 pi（bun add -g @earendil-works/pi-coding-agent），或把 PI_HOST_ROOT 指到 …/node_modules/@earendil-works"
+    return
+  fi
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/typecheck.XXXXXX") || { why="建不了临时目录"; return; }
+  trap 'rm -rf "$tmp"' EXIT
+  cfg=$tmp/tsconfig.json
+  # paths 不看包的 exports，子路径（pi-ai/compat、typebox/compile 等）要指到实际文件
+  printf '{"extends":%s,"compilerOptions":{"types":["node"],"typeRoots":%s,"paths":{"@earendil-works/*":%s,"@earendil-works/pi-ai/*":%s,"typebox":%s,"typebox/*":%s}}}\n' \
+    "$(json "$PWD/$1")" "$(both @types)" "$(both '@earendil-works/*')" "$(both '@earendil-works/pi-ai/dist/*')" \
+    "$(both typebox)" "$(both 'typebox/build/*/index.d.mts')" >"$cfg" || why="写不了 $cfg"
+}
+
+engine=bun
+ver=$("$here/_bun-run" --version 2>&1); rc=$?
+if [ "$rc" = 0 ] && [[ $ver =~ ^[0-9]+\.[0-9]+ ]]; then ver="bun $ver"
+else use_tsc "bun 起不来（rc=$rc）：$(printf '%s\n' "$ver" | tail -1)"; fi
+
+wrong="" unchecked=""
+for p in bin pi-extensions; do
+  why="" cfg=$p/tsconfig.json out="" rc=0 errs=0
+  [ "$p" != pi-extensions ] || pi_config "$cfg"
+  if [ -z "$why" ]; then
+    run "$cfg"
+    errs=$(printf '%s\n' "$out" | grep -cE '^([^ ].*: )?error TS[0-9]+: ')
+  fi
+  if [ -n "$why" ]; then :
+  elif [ "$rc" -ge 128 ]; then why="引擎被信号 $((rc - 128)) 杀掉"
+  elif [ "$errs" -gt 0 ]; then :
+  elif [ "$rc" != 0 ]; then why="引擎退出码 $rc，却没有错误行"
+  elif [ -z "$n" ]; then why="看不出查了几个文件"
+  elif [ "$n" -eq 0 ]; then why="查了 0 个文件"
+  fi
+  if [ "$errs" -gt 0 ]; then wrong="$wrong $p"; echo "FAIL $p：$errs 处类型错误（$ver）"; printf '%s\n' "$out"; fi
+  if [ -n "$why" ]; then
+    unchecked="$unchecked $p"; echo "FAIL $p：没真查成——$why（$ver）"
+    [ "$errs" -gt 0 ] || printf '%s\n' "$out"
+  fi
+  [ "$errs" -gt 0 ] || [ -n "$why" ] || echo "ok   $p：查了 $n 个文件（$ver）"
+done
+[ -n "$wrong$unchecked" ] || { echo "typecheck：全过"; exit 0; }
+echo "typecheck：不通过${wrong:+；类型错误：$wrong}${unchecked:+；没真查成：$unchecked}"
+[ -n "$wrong" ] && exit 1
+exit 3

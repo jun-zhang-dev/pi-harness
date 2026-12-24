@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# bgjob 入口（薄壳）：只选实现并原样转交，自己不实现任何子命令。用法与退出码见 `bgjob -h`（由选中的实现回答）。
+#   可选实现：rs（默认，bin/bgjob-rs → rust/bgjob）。
+#   选择顺序：BGJOB_IMPL > 派发会话目录（PI_SESSION_FILE 首行的 cwd）下 .pi/bgjob.json 的 impl > rs。
+#   bash / Go 版已退役：选它们 → exit 2，不落到别的实现；
+#   不认的值同样 exit 2 并点名。
+#   `status <名>…` 与 `status --json …`（job-notify 判存活的唯一入口）固定由 Rust 默认实现回答，不因选择值切换或回退到 Go；
+#   `stop --on-exit <会话 id>`（job-notify 在 pi -p 退出时调）同样固定：选错实现不该让任务留下来没人收。
+#   只作用于这个入口：执行体（任务目录里的 run.sh）由派发它的实现写下，不经这里。
+{ # 整个壳包在花括号里：bash 先解析完再执行，运行中文件被原地改写也不会读到错位片段
+set -euo pipefail
+bg_src=$0
+while [ -L "$bg_src" ]; do
+  bg_l=$(readlink "$bg_src")
+  case $bg_l in /*) bg_src=$bg_l;; *) bg_src=$(dirname "$bg_src")/$bg_l;; esac
+done
+bg_dir=$(cd "$(dirname "$bg_src")" && pwd -P)
+bg_impl() {
+  [ -z "${BGJOB_IMPL:-}" ] || { printf '%s' "$BGJOB_IMPL"; return; }
+  local f=${PI_SESSION_FILE:-} bg_root
+  [ -n "$f" ] && [ -f "$f" ] || return 0
+  bg_root=$(head -1 "$f" | jaq -r '.cwd // empty' 2>/dev/null) || return 0
+  [ -n "$bg_root" ] && [ -f "$bg_root/.pi/bgjob.json" ] || return 0
+  jaq -r '.impl // empty' "$bg_root/.pi/bgjob.json" 2>/dev/null || true
+}
+if { [ "${1:-}" = status ] && [ $# -ge 2 ]; } || [ "${1:-} ${2:-}" = 'stop --on-exit' ]; then
+  bg_sel=rs
+else
+  bg_sel=$(bg_impl); bg_sel=${bg_sel:-rs}
+fi
+case $bg_sel in
+  rs) ;;
+  go) echo "bgjob: Go 版已退役；BGJOB_IMPL 或 .pi/bgjob.json 的 impl 只认 rs（默认）→ exit 2" >&2; exit 2;;
+  bash) echo "bgjob: bash 版已退役（2026-12-19）；BGJOB_IMPL 或 .pi/bgjob.json 的 impl 只认 rs（默认）→ exit 2" >&2; exit 2;;
+  py) echo "bgjob: py 版已退役；BGJOB_IMPL 或 .pi/bgjob.json 的 impl 只认 rs（默认）→ exit 2" >&2; exit 2;;
+  *) echo "bgjob: 不认的实现 '$bg_sel'（BGJOB_IMPL 或 .pi/bgjob.json 的 impl 只认 rs（默认））→ exit 2" >&2; exit 2;;
+esac
+bg_sel_bin=$bg_dir/bgjob-$bg_sel
+[ -x "$bg_sel_bin" ] || { echo "bgjob: 选了 $bg_sel 版但找不到 $bg_sel_bin → exit 2" >&2; exit 2; }
+exec "$bg_sel_bin" "$@"
+}

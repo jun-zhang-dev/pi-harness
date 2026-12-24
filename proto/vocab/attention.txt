@@ -1,0 +1,8 @@
+guidance
+input
+approval
+failure
+interruption
+stale
+unverifiable
+root_completion

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# pi-worker 的 Rust 实现入口（默认实现；源码在 <本文件真身>/../rust/piworker：pi-worker-rs -h）。找二进制、编译、清缓存都在 bin/bgjob-launch-rs.sh。
+#   PI_WORKER_NO_FASTPATH=1 跳过快路径。日常用 bin/pi-worker-install --impl rs 装好的二进制（不经壳，约 3ms）。
+{ # 整个壳包在花括号里：bash 先解析完再执行，运行中被原地改写也不会读到错位片段
+set -euo pipefail
+pw_src=$0
+while [ -L "$pw_src" ]; do
+  pw_l=$(readlink "$pw_src")
+  case $pw_l in /*) pw_src=$pw_l;; *) pw_src=$(dirname "$pw_src")/$pw_l;; esac
+done
+case $pw_src in */*) pw_d=${pw_src%/*};; *) pw_d=.;; esac
+case $pw_d in /*) ;; *) pw_d=$PWD/$pw_d;; esac
+pw_app=pi-worker pw_crate=piworker pw_exe=pi-worker pw_slow=${PI_WORKER_NO_FASTPATH:-} pw_print=
+. "$pw_d/bgjob-launch-rs.sh"
+}

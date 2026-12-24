@@ -1,0 +1,5 @@
+stale
+superseded
+recheck-fail
+recheck-unknown
+recheck-busy

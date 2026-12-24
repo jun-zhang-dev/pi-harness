@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# 安装入口（薄壳）：找到 bun，把参数原样交给 setup/install.ts。没有 bun 时先列出这台机器缺什么、怎么装。
+# 用法：./install [--with feishu,skills] [--yes] [--dry-run]　　./install --check　　./install --help
+here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+case $(basename "$0") in uninstall) what=uninstall ;; *) what=install ;; esac
+if ! PI_BUN=${PI_BUN:-} "$here/bin/_bun-run" --version >/dev/null 2>&1; then
+  echo "这台机器还缺几样软件，先装好再来一次："; echo
+  "$here/setup/deps.sh"
+  echo; echo "装完后：关掉这个终端窗口，重新打开一个，再运行 $what。"
+  exit 1
+fi
+export BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 # 不让 bun 往家目录写编译缓存：预演就该什么都不留
+exec "$here/bin/_bun-run" "$here/setup/install.ts" "$what" "$@"

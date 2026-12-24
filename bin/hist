@@ -1,0 +1,5 @@
+#!/bin/sh
+s=$0
+while [ -L "$s" ]; do l=$(readlink "$s"); case $l in /*) s=$l;; *) s=$(dirname "$s")/$l;; esac; done
+d=$(cd "$(dirname "$s")" && pwd -P)
+exec "$d/_bun-run" "$d/hist.ts" "$@"
