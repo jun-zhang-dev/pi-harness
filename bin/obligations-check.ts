@@ -1,4 +1,4 @@
-// 义务表检查：派单前把契约拆成逐条义务，写清每条由谁验、验不到什么。状态词与 proto/acceptance 的 coverage 相同。
+// 义务表检查：派单前把契约拆成逐条义务，写清每条由谁验、验不到什么。状态词出自已归档的验收规格草案（archive/proto/acceptance）。
 // 用法：obligations-check <obligations.tsv> [契约文件…]     表形状有错 → 1；都对 → 0；用法错 → 2
 //       obligations-check --dispatch [--segs <段目录>] <契约文件…>   pi-worker dispatch 调用：自己找表，只往 stderr 警告，恒 0
 // 只判“每条义务有没有交代清楚”，判不了“义务拆全了没有”；后者只有一个弱信号：整份契约没有一条义务引用它。

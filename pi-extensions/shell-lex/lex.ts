@@ -104,10 +104,10 @@ class Lexer {
 	/** 读 heredoc 定界符（去掉引号与反斜杠）。 */
 	private readDelim(): string {
 		const s = this.s;
-		while (this.i < s.length && isBlank(s[this.i])) this.i++;
+		while (this.i < s.length && isBlank(s[this.i]!)) this.i++;
 		let d = "";
 		while (this.i < s.length) {
-			const c = s[this.i];
+			const c = s[this.i]!;
 			if (isBlank(c) || c === "\n" || ";&|<>()".includes(c)) break;
 			if (c === "'") {
 				const j = skipSingle(s, this.i + 1);
@@ -148,7 +148,7 @@ class Lexer {
 	run(): Tok[] {
 		const s = this.s;
 		while (this.i < s.length) {
-			const c = s[this.i];
+			const c = s[this.i]!;
 			const n = s[this.i + 1];
 			if (isBlank(c)) { this.flush(this.i); this.i++; continue; }
 			if (c === "\n") {
@@ -252,23 +252,23 @@ const CLOSERS = new Set(["done", "fi", "esac", "}"]);
 export function commandStart(words: string[], out?: { timeout: boolean }): number {
 	let k = 0;
 	while (k < words.length) {
-		const w = words[k];
+		const w = words[k]!;
 		if (ASSIGN.test(w) || KEYWORDS.has(w)) { k++; continue; }
 		const b = base(w);
 		if (b === "env") {
 			k++;
-			while (k < words.length && words[k].startsWith("-")) k += words[k] === "-u" || words[k] === "-C" || words[k] === "-S" ? 2 : 1;
+			while (k < words.length && words[k]!.startsWith("-")) k += words[k] === "-u" || words[k] === "-C" || words[k] === "-S" ? 2 : 1;
 			continue;
 		}
-		if (b === "time") { k++; while (k < words.length && words[k].startsWith("-")) k++; continue; }
+		if (b === "time") { k++; while (k < words.length && words[k]!.startsWith("-")) k++; continue; }
 		if (b === "nice") {
 			k++;
-			while (k < words.length && words[k].startsWith("-")) k += words[k] === "-n" ? 2 : 1;
+			while (k < words.length && words[k]!.startsWith("-")) k += words[k] === "-n" ? 2 : 1;
 			continue;
 		}
 		if (b === "timeout") {
 			k++;
-			while (k < words.length && words[k].startsWith("-")) k += words[k] === "-k" || words[k] === "-s" ? 2 : 1;
+			while (k < words.length && words[k]!.startsWith("-")) k += words[k] === "-k" || words[k] === "-s" ? 2 : 1;
 			k++; // DUR
 			if (out) out.timeout = true;
 			continue;
@@ -291,7 +291,7 @@ export function unquote(w: string): string {
 		if (c === "$" && w[i + 1] === "'") {
 			let j = i + 2;
 			while (j < w.length && w[j] !== "'") {
-				if (w[j] === "\\" && j + 1 < w.length) { o += ANSI_ESC[w[j + 1]] ?? "\\" + w[j + 1]; j += 2; }
+				if (w[j] === "\\" && j + 1 < w.length) { o += ANSI_ESC[w[j + 1]!] ?? "\\" + w[j + 1]; j += 2; }
 				else o += w[j++];
 			}
 			i = j + 1;
@@ -350,8 +350,8 @@ export function topLevelCommands(command: string): SimpleCommand[] {
 		if (!ws.length) return;
 		const flag = { timeout: false };
 		const k = commandStart(ws, flag);
-		if (k >= ws.length || (k === 0 && CLOSERS.has(ws[0]))) return;
-		const cmd: SimpleCommand = { name: unquote(ws[k]), args: ws.slice(k + 1).map(unquote), sep, bg: false, timeoutPrefix: flag.timeout };
+		if (k >= ws.length || (k === 0 && CLOSERS.has(ws[0]!))) return;
+		const cmd: SimpleCommand = { name: unquote(ws[k]!), args: ws.slice(k + 1).map(unquote), sep, bg: false, timeoutPrefix: flag.timeout };
 		out.push(cmd);
 		pipeline.push(cmd);
 		sep = "";

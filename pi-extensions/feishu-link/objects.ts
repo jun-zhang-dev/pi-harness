@@ -1,8 +1,8 @@
 /**
  * feishu-link 的「用户身份对象事件」部分（2026-12-08）：任务 / 审批实例 / 妙记 / 会议纪要的链接登记、事件解析、过滤、合并（纯函数），
- * 订阅清单 OBJECT_SOURCES。常驻 consume 复用 docs.ts 的 Consumer；接线在 index.ts。
+ * 订阅清单 OBJECT_SOURCES。常驻 consume 复用 docs.ts 的 Consumer；接线在 events.ts。
  *
- * 链接格式依据（解析不了的不登记，见 index.ts 头注释「已知限制」）：
+ * 链接格式依据（解析不了的不登记，见 events.ts 头注释「已知限制」）：
  *   - 任务：applink `https://applink.{feishu.cn|larksuite.com|larkoffice.com}/client/todo/{task|detail}?guid=<task_guid>`
  *     （lark-task skill：task applink 取 query 的 guid；+create 返回 …/client/todo/detail?guid=…）；
  *     任务卡片消息（msg_type todo）content 的 task_id（开放平台「接收消息内容结构」）——lark-cli 渲染成 `<todo … task_id="…">`（按二进制字符串推断，未实测）。

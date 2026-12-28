@@ -6,8 +6,9 @@ import type { Sandbox } from "./sandbox.ts";
  * 装进沙箱，之后 pi-worker 起的都是它。FAKE_PI 选事件流：ok（缺省，最后一条回复是 done）/ error（说到一半 provider 报错）/ cut（半路被杀）。
  * FAKE_PI_LOG=<目录>：每次被调记下参数与环境，用 piCalls 读。
  * during 是一段 bash，在会话文件写下 session 与 message 两行之间跑；里面可用 "${args[@]}"（收到的参数）与 log <type>（往会话文件添一行）。
+ * events 整个换掉末尾按 FAKE_PI 吐事件的那段（要带用量、多条消息的自己写；可用 settled）。
  */
-export function installFakePi(box: Sandbox, during = ""): void {
+export function installFakePi(box: Sandbox, during = "", events = ""): void {
 	box.env.PI_WORKER_TEST_PI = box.fake("pi", `#!/usr/bin/env bash
 args=("$@") file=
 if [ -n "\${FAKE_PI_LOG:-}" ]; then
@@ -21,12 +22,12 @@ settled() { echo '{"type":"agent_settled","aborted":false}'; }
 log session
 ${during}
 log message
-case \${FAKE_PI:-ok} in
+${events || `case \${FAKE_PI:-ok} in
   ok) end '"stopReason":"stop","content":[{"type":"text","text":"done"}]'; settled;;
   error) end '"stopReason":"error","errorMessage":"402","content":[{"type":"text","text":"half"}]'; settled;;
   cut) end '"stopReason":"toolUse","content":[]';;
   *) echo "假 pi 不认识 FAKE_PI=$FAKE_PI" >&2; exit 64;;
-esac
+esac`}
 `);
 }
 

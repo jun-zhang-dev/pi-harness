@@ -55,6 +55,7 @@ process.env.PI_FEISHU_POLL_SEC = "3600";
 // 话题扫描每轮都扫（旧行为）：既有用例连续 pollOnce 不推进时钟；自适应用例在目录配置里单独设 threadScanSec
 process.env.PI_FEISHU_THREAD_SCAN_SEC = "0";
 process.env.PI_FEISHU_PREFIX = "";
+process.env.PI_WAKE_HOLD_SEC = "0"; // 假时钟大步快进的用例不该被当成休眠；醒来等待在 delivery.test.ts
 process.env.PI_FEISHU_TAKEOVER_MS = "3600000"; // 恢复竞态的接管重试只由测试手动推进（testHooks.takeover），真计时器不插手
 process.env.PI_FEISHU_OBJ_COALESCE_SEC = "1";
 process.env.PI_FEISHU_DELIVERY_TIMEOUT_MS = "100";
@@ -1682,6 +1683,46 @@ test("没聊过天的人：按 ou_ 绑定成待建单聊——不拉消息；第
 	} finally {
 		rmSync(join(fake, "ww.p2p"), { force: true });
 		await Q.commands["feishu-unlink"].handler("", ctx("pw2", Q.entries));
+	}
+});
+
+test("没聊过天的人：第一次 feishu_send 发出后，建出的单聊正被另一个活会话占着——消息算已发送，本会话解除绑定，不动对方的租约", async () => {
+	list([]);
+	const other = spawn("sleep", ["30"]);
+	const theirs = JSON.stringify({ chatId: "oc_p2p_ww", chatName: "王五", kind: "p2p", sessionId: "pw-other", pid: other.pid, cursorMs: 0, seen: [], sent: [] });
+	writeFileSync(join(leaseDir, "oc_p2p_ww.json"), theirs);
+	const P = makePi();
+	mod.default(P.pi);
+	const c = ctx("pw3", P.entries);
+	try {
+		await P.handlers.session_start({ reason: "startup" }, c);
+		await P.commands["feishu-link"].handler("ou_ww --mode mention", c);
+		await mod.testHooks.pollOnce!();
+		expect(P.active()).toContain("feishu_send");
+		notes.length = 0;
+		const res = await P.tools.feishu_send.execute("call_pw3", { text: "在吗" });
+		expect(readFileSync(join(fake, "sent.txt"), "utf8")).toBe("在吗");
+		const why = `与「王五」的单聊 oc_p2p_ww 已被另一个 pi 会话占用（pid ${other.pid}，session pw-other）`;
+		expect(res).toEqual({ content: [{ type: "text", text: `已发送（om_sent_ww），但${why}，本会话的绑定已解除` }], details: { chatId: "oc_p2p_ww", messageId: "om_sent_ww", outcome: "sent", idempotencyKey: mod.feishuIdempotencyKey("ou_ww", undefined, false, "在吗") } });
+		expect(mod.testHooks.state!()).toBeNull();
+		expect(P.active()).not.toContain("feishu_send");
+		expect(P.entries.at(-1).data).toEqual({ chatId: "ou_ww", chatName: "王五", kind: "p2p", linked: false });
+		expect(notes).toEqual([expect.stringContaining(`绑定已解除：${why}`)]);
+		expect(existsSync(join(leaseDir, "ou_ww.json"))).toBe(false);
+		expect(readFileSync(join(leaseDir, "oc_p2p_ww.json"), "utf8")).toBe(theirs);
+		// 解除后不再能发、不再拉消息，重开会话也不恢复
+		await expect(P.tools.feishu_send.execute("call_pw4", { text: "x" })).rejects.toThrow("没有绑定飞书会话");
+		const calls = readFileSync(join(fake, "calls.log"), "utf8");
+		await mod.testHooks.pollOnce!();
+		await P.handlers.session_shutdown({ reason: "quit" });
+		await P.handlers.session_start({ reason: "resume" }, c);
+		expect(mod.testHooks.state!()).toBeNull();
+		expect(readFileSync(join(fake, "calls.log"), "utf8")).toBe(calls);
+	} finally {
+		await P.handlers.session_shutdown({ reason: "quit" });
+		other.kill();
+		await new Promise((r) => other.on("exit", r));
+		rmSync(join(leaseDir, "oc_p2p_ww.json"), { force: true });
 	}
 });
 

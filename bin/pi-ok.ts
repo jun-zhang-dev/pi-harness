@@ -12,6 +12,8 @@ interface BunProcess {
   stdout: ByteStream;
   exited: Promise<number>;
 }
+import { existsSync, realpathSync } from "node:fs";
+
 declare const Bun: {
   stdin: { stream(): ByteStream };
   file(path: string): { arrayBuffer(): Promise<ArrayBuffer>; stream(): ByteStream };
@@ -329,11 +331,15 @@ async function main(): Promise<number> {
 
   const n = BigInt(options.files.length);
   const ok = BigInt(counts.get("ok") ?? 0);
-  const countOk = options.expect === null || n === options.expect;
+  const distinct = BigInt(new Set(options.files.map((file) => (existsSync(file) ? realpathSync(file) : file))).size);
+  // 期望 0 个多半是任务清单读空了；同一个文件给两次不能凑数
+  const countOk = options.expect === null || (n === options.expect && distinct === n && n > 0n);
   let summary = `pi-ok ${ok === n && countOk ? "PASS" : "FAIL"}: ok ${ok}/${n}`;
   if (options.expect !== null) {
     let suffix = "";
-    if (!countOk) suffix = options.expect > n ? `，缺 ${options.expect - n}` : `，多 ${n - options.expect}`;
+    if (n !== options.expect) suffix = options.expect > n ? `，缺 ${options.expect - n}` : `，多 ${n - options.expect}`;
+    else if (n === 0n) suffix = "，一个文件都没有，先查任务清单是不是空的";
+    else if (distinct !== n) suffix = `，有 ${n - distinct} 个是重复给的`;
     summary += `（期望 ${options.expect} 个文件${suffix}）`;
   }
   if (ok !== n) {

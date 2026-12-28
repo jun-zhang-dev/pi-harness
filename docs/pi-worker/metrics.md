@@ -1,5 +1,7 @@
 # pi-worker 单次调用统计
 
+想知道一次派活花了多少时间、多少 token、大概多少钱时看这份；平时用不到。下面命令里的 `$R` 是那次的运行目录（派活时写的 `run`），先 `R=路径` 再照抄。“链”指带验收、可能分几段、会重试的一次派活。
+
 在 `<run_dir>` 看 `metrics.json`（最近一次收尾的摘要，临时文件写完再改名）和 `metrics.jsonl`（按完成顺序追加的事件，最后追加同内容的 `summary`）。每条都有 `kind` 和 `invocation_id`。重派、单独续问、只重验各开新 ID；链内自调的会话由父链计时，不另写一份摘要。统计不从历史回放，不参与验收、重试或返回码判定。
 
 每条 `kind=phase` 和 `kind=summary` 记录还包含 `compaction_end_count` 与 `compaction_unclosed_start_count`。前者是本次事件流中 `compaction_end` 的数量，后者是没有对应 end 的 start 数量；summary 是本次调用内已结束会话的合计。计数只来自本次 pi stdout，不从历史 `metrics.jsonl` 回放。任一计数大于 0 时，worker 会话结束时额外打印 `本段压缩次数：N（未闭合 start：M）`；全为 0 时不打印。

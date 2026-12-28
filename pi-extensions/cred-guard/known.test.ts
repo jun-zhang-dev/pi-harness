@@ -202,9 +202,11 @@ test("往外发的文字里有密钥就不发：飞书、别的会话；理由�
 test("扩展里名字以 _send 结尾的工具都登记在 SEND_TOOLS：新加一个往外发的工具不会漏查", () => {
 	const root = join(import.meta.dir, "..");
 	const found = new Set<string>();
-	for (const d of readdirSync(root)) {
-		const p = join(root, d, "index.ts");
-		if (existsSync(p)) for (const m of readFileSync(p, "utf8").matchAll(/["'`](\w+_send)["'`]/g)) if (readFileSync(p, "utf8").includes("registerTool")) found.add(m[1]!);
+	for (const d of readdirSync(root, { withFileTypes: true })) {
+		if (!d.isDirectory()) continue;
+		// 整个目录一起看：工具名和 registerTool 可以在不同文件里（feishu-link 拆开后就是）
+		const src = readdirSync(join(root, d.name)).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => readFileSync(join(root, d.name, f), "utf8")).join("\n");
+		if (src.includes("registerTool")) for (const m of src.matchAll(/["'`](\w+_send)["'`]/g)) found.add(m[1]!);
 	}
 	expect([...found].sort()).toEqual(Object.keys(SEND_TOOLS).sort());
 });

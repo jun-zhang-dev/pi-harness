@@ -5,6 +5,7 @@ declare var process: {
   pid: number;
   platform: string;
   cwd(): string;
+  execPath: string;
   uptime(): number;
   chdir(path: string): void;
   kill(pid: number, signal?: number | string): void;
@@ -69,6 +70,10 @@ declare module "node:child_process" {
     on(event: "close", listener: (code: number | null) => void): ChildProcess;
     on(event: "error", listener: (error: Error) => void): ChildProcess;
   }
+  export interface TextStream { setEncoding(enc: "utf8"): { on(event: "data", listener: (chunk: string) => void): unknown }; destroy(): void; }
+  export function spawn(cmd: string, args: string[], opts: {
+    cwd?: string; detached?: boolean; stdio: ["ignore", "pipe", "pipe"];
+  }): ChildProcess & { pid?: number; stdout: TextStream; stderr: TextStream };
   export function spawn(cmd: string, args: string[], opts: {
     cwd?: string; stdio?: ["ignore", "ignore", "ignore"];
   }): ChildProcess;
@@ -85,6 +90,7 @@ declare const Bun: {
     scanImports(code: string): { kind: string; path: string }[];
   };
   resolveSync(specifier: string, fromDirectory: string): string;
+  which(command: string): string | null;
   build(options: { entrypoints: string[]; target: "bun" }): Promise<{ success: boolean; outputs: { text(): Promise<string> }[]; logs: unknown[] }>;
   spawn(command: string[], options: {
     stdin?: "ignore" | "pipe";

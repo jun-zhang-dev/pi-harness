@@ -1,5 +1,5 @@
 // job-notify：tmux 闸门 + 独立 socket 下的存活判断。AGENT_JOBS_DIR 指向临时目录（ROOT 在模块加载时读取）。
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,6 +53,22 @@ const mod = {
 	verdictText: (v: string | null, rc: string, progress: string | null = null, holes: any = null) => real.verdictText(resultOf(v, rc), progress, holes),
 	blockedReason: (name: string, v: string | null | undefined) => real.blockedReason(name, resultOf(v)),
 };
+// 扩展每 2 秒扫描一次，下面不少用例真等 2.2 秒，指望其间正好扫一次；定时器跨用例共用，起始拍不巧时会扫到两次而变红。
+// 所以每个用例开始时重新对拍：1 秒后第一次扫描，之后仍是 2 秒一次（1 秒一跳，隔一跳扫一次）。
+const realSetInterval = globalThis.setInterval;
+let beat: { timer: ReturnType<typeof setInterval>; n: number } | undefined;
+(globalThis as any).setInterval = (f: () => void, ms?: number, ...rest: unknown[]) => {
+	if (ms !== 2000) return (realSetInterval as any)(f, ms, ...rest);
+	const b = { n: 0, timer: realSetInterval(() => { if (b.n++ % 2 === 0) f(); }, 1000) };
+	beat = b;
+	return b.timer;
+};
+beforeEach(() => {
+	if (!beat) return;
+	beat.n = 0;
+	beat.timer.refresh();
+});
+afterAll(() => { globalThis.setInterval = realSetInterval; });
 const putResult = (d: string, verdict: string, rc: string) => writeFileSync(join(d, "result.json"), JSON.stringify(resultOf(verdict, rc)));
 mod.default({
 	on: (ev: string, h: H) => (handlers[ev] = h),

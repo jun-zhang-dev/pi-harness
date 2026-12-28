@@ -16,7 +16,7 @@
  *     state = 会话此刻的状态 {name, since, prompt?}（见 lib/session-state.ts），一变就写、不等心跳；只有登记了名册的进程写，关会话时清掉。
  *     session_shutdown 把 pid 写 0 保留（离线也能寄）；pid + startTime 三值判断：活着、确认死了、判断不了。判断不了时不接管/不搬运，并提示用户手动确认 pid。name = pi.getSessionName() || cwd 末段（每次刷新时重取）。
  *   - mailbox/<sessionId>/<信件编号>.json：信件。先写 mailbox/<id>/.tmp/ 再 rename（同一文件系统，原子）；
- *     只有 message_end 确认后才移到 mailbox/<id>/cur/（已处理）；同步失败或未确认留在原处。首次投递允许排队，未确认重投只在 ctx.isIdle() 明确为真且超时后进行；同一编号按 deliveryKey 去重。
+ *     只有 message_end 确认后才移到 mailbox/<id>/cur/（已处理）；同步失败或未确认留在原处，何时重投见 lib/delivery.ts；同一编号按 deliveryKey 去重。
  *     读不出 / 缺 id、text 的坏信件移到 mailbox/<id>/bad/ 并提醒一次（不静默跳过），/sessions 显示本会话积压与坏信件数。
  *   - 信件：{id, from:{sessionId,name,cwd}, to, text, quote?, reply_to?, ts}；编号 = 时间戳(base36)-随机串，按字典序≈时间序。
  *
@@ -47,6 +47,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { Delivery, deliveryTimeoutMs } from "../../lib/delivery.ts";
 import { type SessionState, trackSessionState } from "../../lib/session-state.ts";
 import { redactText } from "../cred-guard/core.ts";
 import { credGuardOff, knownSecrets } from "../cred-guard/known.ts";
@@ -56,7 +57,7 @@ const TOOL = "session_send";
 const INBOUND = "session-inbound";
 const HEARTBEAT_MS = 30_000;
 const PROMPT_MAX = 200;
-const DELIVERY_TIMEOUT_MS = Math.max(100, Number(process.env.PI_SESSION_MAIL_DELIVERY_TIMEOUT_MS) || 10_000);
+const DELIVERY_TIMEOUT_MS = deliveryTimeoutMs("PI_SESSION_MAIL_DELIVERY_TIMEOUT_MS");
 /** 等旧进程退出、接管名册的总时限（见文件头「恢复竞态」） */
 export const TAKEOVER_LIMIT_MS = 60_000;
 
@@ -290,17 +291,7 @@ export default function (pi: ExtensionAPI) {
 	let scanning = false;
 	// 登记前也跟着记：等旧进程退出的那段时间里状态照样在变
 	const tracker = trackSessionState<ExtensionContext>(pi, () => publishState());
-	const injected = new Set<string>();
-	const pending = new Map<string, number>();
-	const confirm = (event: any) => {
-		const message = event?.message;
-		if (message?.role !== "custom" || message.customType !== INBOUND) return;
-		const key = message.details?.deliveryKey;
-		if (typeof key !== "string") return;
-		pending.delete(key);
-		injected.add(key.replace(/^session-mail:/, ""));
-	};
-	pi.on("message_end", confirm);
+	const delivery = new Delivery(pi, { timeoutMs: DELIVERY_TIMEOUT_MS, deliverAs: "followUp", ctx: () => ctxRef, customType: INBOUND, remember: Infinity });
 
 	const nameOf = (cwd: string) => {
 		let n = "";
@@ -383,28 +374,14 @@ export default function (pi: ExtensionAPI) {
 					continue;
 				}
 				const key = `session-mail:${l.id}`;
-				const done = injected.has(l.id) || existsSync(join(curDir, `${l.id}.json`));
+				// 不带前缀的 key 也认，沿用旧行为
+				const done = delivery.confirmed(key) || delivery.confirmed(l.id) || existsSync(join(curDir, `${l.id}.json`));
 				if (!done) {
-					const sentAt = pending.get(key);
-					if (sentAt) {
-						const idle = (ctxRef as (ExtensionContext & { isIdle?: () => boolean }) | null)?.isIdle;
-						// 首次投递不看空闲；未确认的重投必须拿到明确的 idle。
-						if (!idle || !idle()) continue;
-						if (Date.now() - sentAt < DELIVERY_TIMEOUT_MS) continue;
-						pending.delete(key);
-					}
 					try {
-						pending.set(key, Date.now());
-						pi.sendMessage(
-							{ customType: INBOUND, content: formatLetter(l), display: true, details: { ...l, deliveryKey: key } },
-							{ triggerTurn: true, deliverAs: "followUp" },
-						);
+						if (!delivery.send(key, () => ({ customType: INBOUND, content: formatLetter(l), details: { ...l } }))) continue;
 					} catch {
-						pending.delete(key);
 						continue; // 注入失败：留在信箱，下次再试
 					}
-					// message_end 可能在 sendMessage 内同步触发；确认处理器会移到 cur。
-					if (!injected.has(l.id)) continue;
 				}
 				try {
 					mkdirSync(curDir, { recursive: true });
@@ -443,7 +420,7 @@ export default function (pi: ExtensionAPI) {
 		if (started && scanners.get(started.sessionId) === scan) scanners.delete(started.sessionId);
 		if (started && beaters.get(started.sessionId) === heartbeat) beaters.delete(started.sessionId);
 		if (started && takers.get(started.sessionId) === taker) takers.delete(started.sessionId);
-		pending.clear();
+		delivery.clear();
 		if (me) releaseEntry(me);
 		if (started) tracker.reset(); // 第一次 session_start 之前可能已经开着弹窗，不能抹掉
 		me = null;
@@ -455,6 +432,7 @@ export default function (pi: ExtensionAPI) {
 		if (event.reason === "reload") tracker.restore(ctx.sessionManager.getBranch());
 		ctxRef = ctx;
 		if (ctx.mode !== "tui" && ctx.mode !== "rpc") return;
+		delivery.wake.start();
 		const sessionId = ctx.sessionManager.getSessionId();
 		const cwd = (ctx as any).cwd || process.cwd();
 		started = { sessionId, cwd };
@@ -557,6 +535,7 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	pi.on("session_shutdown", async () => {
+		delivery.wake.stop();
 		stop();
 		ctxRef = null;
 	});

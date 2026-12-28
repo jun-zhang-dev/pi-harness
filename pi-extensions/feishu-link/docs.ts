@@ -1,6 +1,6 @@
 /**
  * feishu-link 的云文档事件部分（2026-12-04）：文档登记表、评论通知 / 画板事件的解析、过滤、合并、去抖（纯函数），
- * 以及常驻 `lark-cli event consume` 子进程的管理（Consumer）。接线在 index.ts。
+ * 以及常驻 `lark-cli event consume` 子进程的管理（Consumer）。接线在 events.ts。
  */
 import { spawn, type ChildProcess } from "node:child_process";
 

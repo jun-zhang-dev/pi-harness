@@ -31,7 +31,7 @@ test("N1、N2 新跑与续问都带须知和 PI_WORKER=1", async () => {
 	expect(meta(box.path("n1")), env).toMatchObject({ note: "1", files: `@${prompt}` });
 	const same = "N1 须知内容与仓库里的 bin/pi-worker-note.md 一致";
 	expect(text, same).toBe(NOTE);
-	expect(NOTE.split("\n"), same).toHaveLength(7); // 六行，末尾有换行
+	expect(NOTE.split("\n"), same).toHaveLength(8); // 七行，末尾有换行
 	for (const start of [/^修根因，不修症状/m, /^跑测试先窄后宽/m]) expect(NOTE, same).toMatch(start);
 
 	const label = "N2 续问：同样带须知与 PI_WORKER=1", again = await run("n2", [PI_WORKER, "resume", box.path("n1"), "追问"]);

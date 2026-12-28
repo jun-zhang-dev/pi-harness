@@ -30,7 +30,7 @@
 
 ## 依赖
 
-macOS 或 Linux。Windows 没有验证过。`./install` 会检查下面这些，缺了就一次列全，并给出能直接复制的安装命令，不会替你装。
+macOS 或 Linux。Windows 没有验证过。`./install` 会检查下面这些（Python 3 除外，要自己确认），缺了就一次列全，并给出能直接复制的安装命令，不会替你装。
 
 | 软件 | 谁要它 | 版本 | macOS 怎么装 |
 |---|---|---|---|
@@ -133,7 +133,7 @@ bgjob ls
 
 | 配置文件 | 作用 | 例子 |
 |---|---|---|
-| `~/.pi/agent/pi-worker.json` | 派活缺省用哪个模型、想多深；不写就跟当前会话一样 | `{"model": "厂商/模型", "thinking": "high"}` |
+| `~/.pi/agent/pi-worker.json` | 派活缺省用哪个模型、想多深。写了就用它，**优先于当前会话的模型**；没有这个文件才跟当前会话一样。命令里的 `--model` 最优先 | `{"model": "厂商/模型", "thinking": "high"}` |
 | `<项目>/.pi/handoff.json` | 交接的习惯：压缩后继续用本会话、自动提交交接单、给旧会话建搜索 | `{"compact": false, "commit": true, "hist": true}` |
 | `<项目>/.pi/auto-checkpoint.json` | 有这个文件才启用：对话占满多少时自动整理记忆或写交接单，并压缩对话 | `{"threshold": 70, "action": "handoff", "vcc": false}` |
 | `<项目>/memory/MEMORY.md` | 有这个文件，`/memo` 才在这个项目里生效；用 `/memo init` 创建 | |
@@ -158,9 +158,9 @@ bgjob ls
 | bash3-guard | 把脚本开头的 `#!/bin/bash` **改写**成 `#!/usr/bin/env bash`，避开 macOS 自带的旧版 | 内容里写 `bash3-ok` | `PI_BASH3_GUARD=0` |
 | bsd-guard | 把 macOS 不认的 `cat -A` **改写**成 `cat -vet` | 命令里写 `bsd-ok` | `PI_BSD_GUARD=0` |
 | edit-arg-guard | 模型把中文写坏时**修复**，修不了就**拦下**，防止写坏文件 | 没有 | `PI_EDIT_ARG_GUARD=0` |
-| browser-guard | **拦下**接管你正在用的浏览器窗口、用你的登录状态自动刷 X/Twitter | 没有 | `PI_BROWSER_GUARD=0`；只放开 X：`PI_BROWSER_GUARD_X=0` |
+| browser-guard | **拦下**接管你正在用的浏览器窗口、用你的登录状态自动刷 X/Twitter | 没有 | `PI_BROWSER_GUARD=0`；只关掉 X/Twitter 那条：`PI_BROWSER_GUARD_X=0` |
 | worker-guard | 被派出去的会话再往下派活时**拦下** | 没有 | `PI_WORKER_GUARD=0` |
-| job-notify | 派出后台任务后又 `sleep` 干等、绕开 `bgjob stop` 直接杀任务时**拦下** | 命令里写 `BGJOB_WAIT_OK=1`（只管干等） | `PI_JOB_WAIT_GUARD=0`（只管干等）；`PI_JOB_NOTIFY=0` 连通知一起关 |
+| job-notify | 派出后台任务后又 `sleep` 干等、绕开 `bgjob stop`、用 `tmux kill-session` / `kill-server` 杀任务时**拦下**（`kill`、`pkill` 不拦） | 命令里写 `BGJOB_WAIT_OK=1`（只管干等） | `PI_JOB_WAIT_GUARD=0`（只管干等）；`PI_JOB_NOTIFY=0` 连通知一起关 |
 | compact-tool-output | 把太长的命令输出**截短**，全文存成文件给出路径 | 没有 | `PI_COMPACT_TOOL_OUTPUT=0` |
 
 **看它拦了什么**：每个守卫把自己做过的事写进 `~/.pi/agent/<守卫名>.jsonl`，一行一次。例如 `tail -3 ~/.pi/agent/timeout-guard.jsonl`；`job-notify` 的在 `job-notify-guard.jsonl`。
@@ -177,7 +177,7 @@ bgjob ls
 |---|---|
 | `~/.pi/agent/sessions/` | Pi 自己存的完整对话 |
 | `~/tmp/agent-jobs/` | 后台任务的命令、日志、结论。启动那一刻会写一份环境变量给任务用（可能含密钥，只有你能读），任务读完就删 |
-| 派活的运行目录 | 那个会话的完整记录，结束后密钥会打码 |
+| 派活的运行目录 | 那个会话的完整记录。结束后只给事件流 `run.jsonl`、`resume-*.jsonl` 和错误日志打码；**`session/` 里的完整对话不打码**，别把整个目录发给别人 |
 | `~/.pi/agent/*.jsonl` | 守卫日志，部分带命令的前 120 个字符 |
 | `~/.pi/agent/session-mail/`、`feishu-links/` | 会话之间的信件和在线名单、飞书绑定状态 |
 | 系统临时目录的 `pi-compact/` | 被截短的命令输出的全文 |
@@ -185,7 +185,7 @@ bgjob ls
 
 **打码不是万无一失**：认的是常见格式，加上 `~/.config/secrets/`、`auth.json` 和环境变量里已有的值。没有特征又不在这些地方的认不出；Pi 自己存的超长输出、命令执行中滚动显示的内容也可能有明文。最可靠的办法是不让 Pi 读到密钥。
 
-交接单、旧会话的文字版会自动写进 git 的忽略名单，`memory/` 不会。把项目推到公开仓库前先看一眼。
+交接单、旧会话的文字版会自动写进 git 的忽略名单，`memory/` 不会。**例外**：`handoff.json` 里写了 `"commit": true`，交接单就会提交进 git，不再忽略。把项目推到公开仓库前先看一眼。
 
 ## 升级
 
@@ -210,7 +210,7 @@ cd ~/pi-harness && git pull && ./install
 | Pi 说找不到 `bgjob` | `~/.local/bin` 不在 PATH 里，运行 `./install --check` 会给出要加的那一行；或者没装 Rust、tmux |
 | 装完 Pi 里没变化 | 在 Pi 里输入 `/reload`，或重新打开 |
 | 某条命令总被拦 | 拦截理由里写了替代做法；确实要用，按上面的表单条放行或关掉那个守卫 |
-| 第一次用 `bgjob` 特别慢 | 在编译。装好或升级后的第一次才有 |
+| 第一次用 `bgjob` 特别慢 | 在编译。`./install` 时已经编译过一次，之后只有升级或改了源码的第一次才会慢 |
 | 编译失败 | `rustc --version` 看是不是低于 1.88；第一次编译要联网 |
 | Pi 启动时报某个扩展加载失败 | 在仓库里运行 `bin/pi-ext-smoke`，会点名是哪个扩展。先试 `pi update` |
 | 想临时完全不用它 | `pi -ne` 启动，不加载任何扩展 |
