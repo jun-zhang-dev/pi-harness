@@ -174,8 +174,20 @@ pub fn watch(script: &str, path: &str, legacy: bool) -> String {
     let Some(file) = cache_path(dir, legacy) else {
         return crate::fp::run(script, args);
     };
+    through(&file, script, dir, legacy, || {
+        crate::fp::run_checked(script, args)
+    })
+}
+/// 先查缓存，没有就 `compute`；算的途中目录又变了，就只返回、不缓存。
+fn through(
+    file: &Path,
+    script: &str,
+    dir: &Path,
+    legacy: bool,
+    compute: impl Fn() -> (String, bool),
+) -> String {
     let Some(before) = stamp(script, dir, legacy) else {
-        return crate::fp::run(script, args);
+        return compute().0;
     };
     if file
         .symlink_metadata()
@@ -187,14 +199,41 @@ pub fn watch(script: &str, path: &str, legacy: bool) -> String {
     {
         return data[..16].into();
     }
-    let (value, mut ok) = crate::fp::run_checked(script, args);
+    let (value, mut ok) = compute();
     if !ok && value.len() == 16 {
         // 脚本非零退出但有输出（如未跟踪符号链接指向目录时 shasum 报错）：bash 版照用这个值；
         // 再算一次，两次一致才缓存，防偶发错误被钉住。
-        ok = crate::fp::run_checked(script, args).0 == value;
+        ok = compute().0 == value;
     }
     if ok && value.len() == 16 && stamp(script, dir, legacy).as_ref() == Some(&before) {
-        let _ = publish(&file, &record(&before, &value));
+        let _ = publish(file, &record(&before, &value));
     }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_while_computing_is_not_cached() {
+        let top = std::env::temp_dir().join(format!("bgjob-fpcache-{}", std::process::id()));
+        let (dir, file) = (top.join("watched"), top.join("cache/entry"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a"), "1").unwrap();
+        let value = "0123456789abcdef".to_string();
+        let run = |edit: bool| {
+            through(&file, crate::fp::NATIVE, &dir, false, || {
+                if edit {
+                    fs::write(dir.join("a"), "changed").unwrap();
+                }
+                (value.clone(), true)
+            })
+        };
+        assert_eq!(run(true), value);
+        assert!(!file.exists(), "算的途中目录变了，这个指纹不能留下");
+        assert_eq!(run(false), value);
+        assert!(file.exists(), "没变就要缓存，否则上一条说明不了什么");
+        fs::remove_dir_all(&top).unwrap();
+    }
 }

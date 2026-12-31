@@ -176,7 +176,7 @@ for (const [name, exts] of [["cred→compact", [cred, compact]], ["compact→cre
 test("参数里有已知值就拦：理由和日志只写变量名；引用变量放行", async () => {
 	put(file, `CF_GW_TOKEN=${V1}`);
 	const [call] = load(cred).tool_call;
-	for (const [toolName, input] of [["bash", { command: `curl -H "X: ${V1}"` }], ["write", { content: V1 }], ["edit", { edits: [{ newText: V1 }] }]] as const) {
+	for (const [toolName, input] of [["bash", { command: `curl -H "X: ${V1}"` }], ["write", { content: V1 }], ["edit", { edits: [{ newText: V1 }] }], ["edit", { edits: [{ newText: "第一处没有" }, { newText: V1 }] }]] as const) {
 		const r = await call({ toolName, input }, {});
 		expect(r.block).toBe(true);
 		expect(r.reason).toContain("known:CF_GW_TOKEN，共 1 处");

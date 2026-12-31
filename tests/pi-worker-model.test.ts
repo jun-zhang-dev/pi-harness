@@ -50,6 +50,14 @@ test("M4、M5 Opus 主会话换成 Astra 并打印来源；续问沿用记下的
 	expect(await resume("m4", main(FABLE)), "M5 续问沿用 meta.tsv 的模型与档位").toMatchObject({ rc: 0, models: [ASTRA], thinking: ["high"] });
 });
 
+test("M12 本机配置的默认模型：没写 --model 时用它（不看主会话），写了 --model 以命令行为准", async () => {
+	const local = "anthropic/claude-sonnet-5-6";
+	box.write("agent-local/pi-worker.json", `${JSON.stringify({ model: local })}\n`);
+	const env = { ...main(OPUS, "high"), PI_CODING_AGENT_DIR: box.path("agent-local") };
+	expect(await fresh("m12", env)).toMatchObject({ rc: 0, models: [local], source: ["config", expect.anything()] });
+	expect(await fresh("m12-explicit", env, "--model", OPUS)).toMatchObject({ rc: 0, models: [OPUS], source: ["explicit", expect.anything()] });
+});
+
 test("M6 带验收模式起的会话同样换", async () => {
 	expect(await fresh("m6", { ...main(OPUS, "high"), FAKE_TOUCH: box.path("wd/done") }, "--dir", box.path("wd"), "--check", "test -e done"), "M6 --check 模式：Opus 主会话同样换 Astra，验收通过")
 		.toMatchObject({ rc: 0, models: [ASTRA], thinking: ["high"], source: ["astra-default", "inherited"] });

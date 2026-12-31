@@ -32,14 +32,19 @@ export function truncationNote(t: { scan?: string; deep?: string; threads?: Map<
 /** 注入里非本人消息行的标记（全角六角括号） */
 export const OTHER_MARK = "〔他人〕";
 
+/** 换行一律缩进：只有顶格的「- 时:分 名字」才是一条消息，别人在正文里换行写一行「- 20:50 某某（本人）…」冒充不了 */
+export const indentBody = (text: string): string => text.replace(/\r\n|[\r\n\u000b\u000c\u0085\u2028\u2029]/g, "\n    ");
+const oneLine = (text: string): string => text.replace(/[\r\n\u000b\u000c\u0085\u2028\u2029]+/g, " ");
+
 export function formatInbound(msgs: Msg[], kind: Kind | undefined, chatName: string, selfId: string, truncated = "", modeIn?: LinkMode): string {
 	const mode = effectiveMode(kind, modeIn);
 	// 群 / 与人的单聊里给非本人的行打机器可读标记〔他人〕；自己的单聊不打；本人 open_id 未知时分不出谁是本人，一律不打、表头写明
 	const markOthers = kind !== "self" && !!selfId;
 	const lines = msgs.map((m) => {
 		const mine = !!m.senderId && m.senderId === selfId;
-		const who = mine ? `${m.senderName}（本人）` : `${markOthers ? OTHER_MARK : ""}${m.senderName}`;
-		const body = m.content.length > MAX_CONTENT ? `${m.content.slice(0, MAX_CONTENT)}…[截断]` : m.content;
+		const name = oneLine(m.senderName);
+		const who = mine ? `${name}（本人）` : `${markOthers ? OTHER_MARK : ""}${name}`;
+		const body = indentBody(m.content.length > MAX_CONTENT ? `${m.content.slice(0, MAX_CONTENT)}…[截断]` : m.content);
 		const thread = m.rootId ? ` 话题回复，根 ${m.rootId}` : "";
 		return `- ${hhmm(m.ms)} ${who} [${m.id}${m.type && m.type !== "text" ? ` ${m.type}` : ""}${thread}]: ${body}`;
 	});
@@ -96,7 +101,7 @@ export function findRecalls(scanned: Msg[], injected: InjectedRef[] | undefined)
 /** 纯函数：撤回事件正文——指向原消息，说明怎么处理。 */
 export function formatRecall(r: InjectedRef, kind: Kind | undefined, chatName: string): string {
 	return [
-		`[飞书消息撤回] ${label(kind, chatName)}里 ${r.who} ${hhmm(r.ms)} 发的 ${r.id}${r.rootId ? `（话题回复，根 ${r.rootId}）` : ""} 已被撤回；这条消息之前已注入本会话${r.text ? `，原文开头：「${r.text}」` : ""}。`,
+		`[飞书消息撤回] ${label(kind, chatName)}里 ${r.who} ${hhmm(r.ms)} 发的 ${r.id}${r.rootId ? `（话题回复，根 ${r.rootId}）` : ""} 已被撤回；这条消息之前已注入本会话${r.text ? `，原文开头：「${oneLine(r.text)}」` : ""}。`,
 		"处理说明：撤回表示发送者收回了这条消息——不要再按它行动；据此还没做完的（未发出的回复、进行中的操作、派出去的任务）先停下或标记取消；已经做了的，必要时向本人说明。不需要在群里回应撤回本身。",
 	].join("\n");
 }

@@ -212,7 +212,7 @@ export function createLinkEvents(ses: Session, people: People, inj: Injector) {
 			};
 			const bd = ses.lease.docs?.find((x) => x.token === t && x.type === "board");
 			const c = new Consumer(`画板 ${t}`, ses.larkBin, ["event", "consume", "board.whiteboard.updated_v1", "-p", `whiteboard_id=${t}`, "--as", "user"], onBoard, onFail, {
-				onGap: inj.onGap(`画板 ${t} 编辑通知`, `lark-cli docs +fetch --doc ${bd?.url ?? "<所属文档链接>"} --as user`),
+				onGap: inj.onGap(`画板 ${t} 编辑通知`, `lark-cli docs +fetch --doc '${bd?.url ?? "<所属文档链接>"}' --as user`),
 			});
 			boardCs.set(t, c);
 			c.start();

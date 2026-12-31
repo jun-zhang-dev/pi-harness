@@ -1,7 +1,7 @@
 ---
 name: headless-cli
 description: >
-  pi 无头模式（headless）：脚本、管道或定时任务中用 pi -p 做分类、提取、结构化推理，批量 pmap，模型 A/B、评测、基准、回放及 bgjob 验收（JSONL、pi-ok）。也用于 @文件/图片多模态、只读工具、技能路由验证、session 导出 HTML。改文件的后台 worker 走 dispatch。
+  脚本里跑 pi -p：批量分类提取（pmap）、模型对比、基准、图片输入。改文件的后台活走 dispatch。
 ---
 
 # pi 无头调用

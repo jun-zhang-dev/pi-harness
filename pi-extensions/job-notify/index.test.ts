@@ -121,6 +121,7 @@ test("自己在跑的任务：-L 下 tmux kill-session 拦下并提示 bgjob sto
 		['for n in s1 s-done; do tmux -L agent-jobs kill-session -t "=job-$n"; done', ["s1"]],
 		["s=job-s2; tmux -L agent-jobs kill-session -t ${s}", ["s2"]],
 		["bash -c 'tmux -L agent-jobs kill-session -t job-s1'", ["s1"]],
+		["bash -lc 'tmux -L agent-jobs kill-session -t job-s1'", ["s1"]],
 		["tmux -L agent-jobs kill-session -t job-s1 \\; kill-session -t job-s2", ["s1", "s2"]],
 	];
 	for (const [c, names] of stop) {

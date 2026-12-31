@@ -1,11 +1,7 @@
 ---
 name: anchor-audit
 description: >
-  评测/优化闭环的锚点审计：先判定验证信号挂哪档真值锚、梯度从哪来，再决定建 gate、迭代循环还是 best-of-n；
-  含 LLM-as-judge 使用边界、指标五标签（A/A-gold/B/C/Hybrid）与 Evaluation Design 输出模板。
-  当用户在设计或构建 eval pipeline、benchmark、LLM 打分、答案质量评估、自改进/反思循环、自动优化、
-  quality gate、golden set、prompt 自动调优时加载——即使没提"锚点"或"audit"；
-  已有 eval 分数饱和（全员高分、测不出差异）或有人提"让 LLM 自评再迭代"时也加载。
+  设计评测、打分、质量闸或自动优化前，先判定“谁说了算”；用模型当评委、分数饱和、让模型自评再迭代时必读。
 ---
 
 # 锚点审计（anchor-audit）

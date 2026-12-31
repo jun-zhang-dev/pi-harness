@@ -269,7 +269,7 @@ function lookCmd(a: Admitted, evs: ObjEvent[]): string {
 			return `lark-cli minutes +detail --minute-tokens ${a.id} --summary --as user`;
 		case "note": {
 			const v = evs.map((e) => e.extra.verbatim_token).find(Boolean);
-			return `lark-cli docs +fetch --doc ${a.url} --as user${v ? `（逐字稿 docx ${v}）` : ""}`;
+			return `lark-cli docs +fetch --doc '${a.url}' --as user${v ? `（逐字稿 docx ${v}）` : ""}`;
 		}
 	}
 }

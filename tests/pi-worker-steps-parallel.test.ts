@@ -177,6 +177,13 @@ test("P7 越界：改了 .paths 之外的文件就停，处理了才过", async 
 	expect(c.exists("run/oob/01-g.json"), restored).toBe(false);
 });
 
+test("P7 越界：删掉 .paths 之外的文件也停，还原后才过", async () => {
+	const c = scoped("p7del");
+	expect(await c.go({ act: "finish; if [ $seg = 01-g/x ]; then rm tracked.txt; fi" })).toMatchObject({ rc: 71, verdict: "fail 01-g：1 个文件越界（不在任何单位的 .paths 里）：tracked.txt" });
+	c.write("work/tracked.txt", "keep\n");
+	expect(await c.go()).toMatchObject({ ...PASSED, calls: ["start 02-b"] });
+});
+
 test("P7、V2 把越界的文件加进某个单位的 .paths 后重跑通过", async () => {
 	const c = scoped("p7b"), label = "P7 把文件加进某个单位的 .paths 后重跑：exit 0";
 	expect(await c.go({ act: "finish; if [ $seg = 01-g/y ]; then echo stray >stray.txt; fi" }), "V2 只有越界 exit 71：fail <段>：N 个文件越界并列出文件")

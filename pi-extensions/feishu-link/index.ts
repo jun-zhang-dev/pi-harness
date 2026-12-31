@@ -6,7 +6,7 @@
  * 各块（说明写在各文件头）：
  *   config.ts 配置与共用名字 · lark.ts lark-cli 调用 · messages.ts 消息整理 · format.ts 注入正文与表头 · modes.ts 处理模式与命令参数
  *   lease.ts 租约读写 · session.ts 共享状态 · people.ts 认人 · binding.ts 查人查群与占用 · lifecycle.ts 接入 / 收尾 / 等待接管
- *   poll.ts 收消息 · react.ts 表情回复（纯函数 reactions.ts）· send.ts 发消息 · inject.ts 注入与重发 · commands.ts 命令与状态
+ *   poll.ts 收消息 · react.ts 表情回复（纯函数 reactions.ts）· send.ts 发消息（给模型的发言规则在 guidelines.ts） · inject.ts 注入与重发 · commands.ts 命令与状态
  *   events.ts 云文档与对象事件接线（纯函数与订阅进程 docs.ts / objects.ts）
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
